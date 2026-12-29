@@ -55,9 +55,9 @@ fun MeetingEntity.toModel() = Meeting(
     audioPath, transcript, reportJson, dt(createdAt)
 )
 
-fun Meeting.toEntity(progressNote: String = "") = MeetingEntity(
+fun Meeting.toEntity(progressNote: String = "", processedSamples: Long = 0, partialSegments: String = "") = MeetingEntity(
     id, title, start.toString(), durationMinutes, attendees, location, projectId, status.name, audioPath, transcript, reportJson,
-    progressNote, createdAt.toString()
+    progressNote, processedSamples, partialSegments, createdAt.toString()
 )
 
 fun MemoryEntity.toModel() = MemoryItem(id, enumOr(kind, MemoryKind.OTHER), text, enumOr(source, Source.USER), confirmed, dt(createdAt), dt(updatedAt))

@@ -18,7 +18,7 @@ import com.deepranjan.ai.core.llm.LlmUnavailableException
 import com.deepranjan.ai.core.meeting.MeetingReport
 import com.deepranjan.ai.core.meeting.MeetingSummarizer
 import com.deepranjan.ai.core.meeting.SpeakerAssigner
-import com.deepranjan.ai.core.meeting.SpeakerTurn
+import com.deepranjan.ai.core.meeting.TranscriptCodec
 import com.deepranjan.ai.core.meeting.TranscriptSegment
 import com.deepranjan.ai.core.model.MeetingStatus
 import com.deepranjan.ai.core.speech.Audio
@@ -34,8 +34,8 @@ import java.time.LocalDateTime
  * decrypt in five-minute windows (the whole recording is never held in memory or written to disk
  * unencrypted) -> find speech -> transcribe -> optionally label speakers -> summarise.
  *
- * The transcript is saved before summarising starts, so if the phone kills the work part-way the
- * next attempt continues from there instead of transcribing again.
+ * Progress is saved after every window and again when the transcript is complete, so if Android
+ * stops the work part-way the next attempt continues from there instead of starting over.
  */
 class MeetingProcessor(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
@@ -84,21 +84,26 @@ class MeetingProcessor(ctx: Context, params: WorkerParameters) : CoroutineWorker
             val file = File(path)
             if (!file.isFile) throw IllegalStateException("The recording file is missing")
             val totalSeconds = (m.durationMinutes * 60).coerceAtLeast(1)
-            val segments = ArrayList<TranscriptSegment>()
-            val turns = ArrayList<SpeakerTurn>()
+            // Progress is saved after every window. If Android stops this work part-way (it limits how
+            // long background work may run), the next attempt continues from the last finished window.
+            val (doneSamples, saved) = graph.repo.meetingProgress(id)
+            val segments = ArrayList(TranscriptCodec.decode(saved))
             val diarizer = if (settings.speakerLabels) Diarizer.create(graph.models) else null
             try {
-                KeystoreCrypto.ChunkedInputStream(file.inputStream().buffered()).use { input ->
+                KeystoreCrypto.recordingInput(file.inputStream().buffered()).use { input ->
                     var offsetSamples = 0L
                     val windows = WindowReader(input)
+                    if (doneSamples > 0) { windows.skip(doneSamples); offsetSamples = doneSamples }
                     while (true) {
                         val pcm = windows.next() ?: break
                         val offsetMs = offsetSamples * 1000 / Audio.SAMPLE_RATE
                         val donePct = ((offsetSamples / Audio.SAMPLE_RATE) * 80 / totalSeconds).toInt().coerceIn(0, 80)
                         note(graph, id, "Transcribing (${offsetMs / 60000} of ${m.durationMinutes} min)", donePct)
-                        segments += graph.ai.transcribeWindow(pcm, offsetMs) { _, _ -> }.segments
-                        if (diarizer != null) runCatching { turns += diarizer.process(pcm, offsetMs) }
+                        val heard = graph.ai.transcribeWindow(pcm, offsetMs) { _, _ -> }.segments
+                        val turns = if (diarizer != null) runCatching { diarizer.process(pcm, offsetMs) }.getOrDefault(emptyList()) else emptyList()
+                        segments += SpeakerAssigner.assign(heard, turns)
                         offsetSamples += pcm.size
+                        graph.repo.setMeetingTranscriptionProgress(id, offsetSamples, TranscriptCodec.encode(segments))
                     }
                 }
             } finally {
@@ -108,7 +113,7 @@ class MeetingProcessor(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 graph.repo.saveMeeting(m.copy(status = MeetingStatus.FAILED), "No speech was recognised in the recording.")
                 return
             }
-            val transcript = SpeakerAssigner.render(SpeakerAssigner.assign(segments, turns))
+            val transcript = SpeakerAssigner.render(segments)
             m = m.copy(transcript = transcript)
             graph.repo.saveMeeting(m.copy(status = MeetingStatus.PROCESSING), "Transcript ready. Writing the report.")
         }
@@ -133,6 +138,17 @@ class MeetingProcessor(ctx: Context, params: WorkerParameters) : CoroutineWorker
         private var eof = false
         private val target = 300 * Audio.SAMPLE_RATE
         private val search = 10 * Audio.SAMPLE_RATE
+
+        /** Discards audio that an earlier attempt already transcribed. */
+        fun skip(samples: Long) {
+            var left = samples * 2
+            val buf = ByteArray(1 shl 16)
+            while (left > 0) {
+                val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                if (n < 0) { eof = true; break }
+                left -= n
+            }
+        }
 
         fun next(): FloatArray? {
             if (eof && carry.isEmpty()) return null

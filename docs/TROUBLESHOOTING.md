@@ -29,7 +29,7 @@
 | Download button does nothing / "Offline lock is on" | Settings > Privacy > turn Offline lock off, download, turn it back on. |
 | Download stays at "Waiting for network" | "Download on Wi-Fi only" is on and the phone is on mobile data. |
 | "failed verification (checksum mismatch)" | The file was corrupted or changed. It was discarded. Download again. |
-| "Install copied files" finds nothing | Open the app once before running `install-models --push` (the import folder is created on first start), then push again. |
+| "Install copied files" finds nothing | Open the app once before running `install-models --push` (the import folder is created on first start), then push again. If the script reported copying to `Download/DeepranjanAI` instead, use **Import from file** and pick each file there. |
 | "Not enough free storage" | The recommended set needs about 4 GB plus working space. |
 | Language model will not load | Check free RAM; close other apps. Settings > AI > Memory use > Memory saver; Context size > 2048. |
 | An imported model does not work | It must be a GGUF chat model (language), a GGUF embedding model, or a whisper.cpp `ggml` file (speech), in a format this llama.cpp/whisper.cpp version supports. |

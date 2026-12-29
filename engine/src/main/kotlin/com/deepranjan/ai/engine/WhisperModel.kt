@@ -79,6 +79,7 @@ class WhisperModel private constructor(
 
         fun load(file: File, dispatcher: CoroutineDispatcher = Dispatchers.Default): WhisperModel {
             require(file.isFile) { "Speech model file not found: ${file.path}" }
+            LlamaRuntime.ensureInit()            // registers the CPU backend that whisper.cpp also runs on
             NativeLibs.load("deepranjan_stt")
             val handle = WhisperNative.nativeLoad(file.absolutePath.toByteArray(Charsets.UTF_8))
             check(handle != 0L) { "Speech model could not be loaded" }
@@ -120,6 +121,7 @@ class WhisperModel private constructor(
 object VoiceActivity {
     suspend fun segments(vadModel: File, pcm: FloatArray, threads: Int = 2, dispatcher: CoroutineDispatcher = Dispatchers.Default): List<SampleRange> =
         withContext(dispatcher) {
+            LlamaRuntime.ensureInit()
             NativeLibs.load("deepranjan_stt")
             val raw = WhisperNative.nativeVadSegments(vadModel.absolutePath.toByteArray(Charsets.UTF_8), pcm, threads) ?: FloatArray(0)
             (0 until raw.size / 2).map { i ->

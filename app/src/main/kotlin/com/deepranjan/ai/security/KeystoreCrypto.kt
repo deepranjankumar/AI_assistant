@@ -6,7 +6,6 @@ import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -16,6 +15,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import com.deepranjan.ai.core.security.StreamCrypto
 
 /**
  * Encryption with a key that lives in the Android Keystore: generated on the device, held in
@@ -56,83 +57,31 @@ object KeystoreCrypto {
     }
 
     /**
-     * Stream that encrypts in independent authenticated chunks. A recording that is cut short
-     * (battery dies, process killed) stays readable up to the last complete chunk.
+     * Stream encryption for meeting recordings, as an envelope: each file gets its own random
+     * AES-256 key, stored at the start of the file encrypted by the Keystore key. The audio is
+     * then encrypted in software with that file key (see [StreamCrypto]), because hardware
+     * keystores, StrongBox especially, are far too slow for a continuous audio stream.
      */
-    class ChunkedOutputStream(out: OutputStream, private val chunkSize: Int = 64 * 1024) : OutputStream() {
-        private val out = DataOutputStream(out)
-        private val buf = ByteArray(chunkSize)
-        private var n = 0
-        private val key = key()
-
-        override fun write(b: Int) { buf[n++] = b.toByte(); if (n == chunkSize) flushChunk() }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            var o = off; var left = len
-            while (left > 0) {
-                val take = minOf(left, chunkSize - n)
-                System.arraycopy(b, o, buf, n, take)
-                n += take; o += take; left -= take
-                if (n == chunkSize) flushChunk()
-            }
-        }
-
-        private fun flushChunk() {
-            if (n == 0) return
-            val c = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key) }
-            val ct = c.doFinal(buf, 0, n)
-            out.writeByte(c.iv.size)
-            out.write(c.iv)
-            out.writeInt(ct.size)
-            out.write(ct)
-            n = 0
-        }
-
-        /** Seals what has been written so far; call periodically so little is lost on a crash. */
-        override fun flush() { flushChunk(); out.flush() }
-        override fun close() { flush(); out.close() }
+    fun recordingOutput(out: OutputStream): OutputStream {
+        val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val wrapped = encrypt(raw)
+        val header = DataOutputStream(out)
+        header.write(MAGIC)
+        header.writeShort(wrapped.size)
+        header.write(wrapped)
+        header.flush()
+        return StreamCrypto.Encryptor(out, SecretKeySpec(raw, "AES"))
     }
 
-    class ChunkedInputStream(input: InputStream) : InputStream() {
-        private val inp = DataInputStream(input)
-        private var cur = ByteArray(0)
-        private var pos = 0
-        private var done = false
-        private val key = key()
-
-        private fun fill(): Boolean {
-            if (done) return false
-            try {
-                val ivLen = inp.readUnsignedByte()
-                val iv = ByteArray(ivLen).also(inp::readFully)
-                val len = inp.readInt()
-                if (len < 16 || len > 16 * 1024 * 1024) { done = true; return false }
-                val ct = ByteArray(len).also(inp::readFully)
-                val c = Cipher.getInstance(TRANSFORM).apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv)) }
-                cur = c.doFinal(ct); pos = 0
-                return true
-            } catch (e: EOFException) {
-                done = true            // clean end, or a final chunk that was never completed
-                return false
-            }
-        }
-
-        override fun read(): Int {
-            while (pos >= cur.size) if (!fill()) return -1
-            return cur[pos++].toInt() and 0xFF
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            if (len == 0) return 0
-            while (pos >= cur.size) if (!fill()) return -1
-            val take = minOf(len, cur.size - pos)
-            System.arraycopy(cur, pos, b, off, take)
-            pos += take
-            return take
-        }
-
-        override fun close() = inp.close()
+    fun recordingInput(input: InputStream): StreamCrypto.Decryptor {
+        val header = DataInputStream(input)
+        val magic = ByteArray(MAGIC.size).also(header::readFully)
+        require(magic.contentEquals(MAGIC)) { "Not an encrypted recording" }
+        val wrapped = ByteArray(header.readUnsignedShort()).also(header::readFully)
+        return StreamCrypto.Decryptor(input, SecretKeySpec(decrypt(wrapped), "AES"))
     }
+
+    private val MAGIC = "DRREC1".toByteArray(Charsets.US_ASCII)
 }
 
 /** The database passphrase: random, created once, stored only in Keystore-encrypted form. */

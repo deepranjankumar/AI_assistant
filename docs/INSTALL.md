@@ -67,6 +67,12 @@ This downloads the recommended set, verifies every file against its SHA-256, and
 the app's import folder. Then on the phone open **Settings > AI models > Install copied files**. The
 app verifies the checksums again and installs.
 
+Open the app once before running the script, so that its import folder exists. If Android does not
+let the computer write into that folder, the script says so and copies the files to
+`Download/DeepranjanAI` on the phone instead; in that case use **Import from file** in Settings > AI
+models and pick each file. Keep the file names unchanged: the app recognises them and verifies them
+the same way.
+
 | Model | Size | Used for |
 |---|---|---|
 | Gemma 4 E2B (Q4_K_M) | 3.1 GB | Understanding, answers, reports |

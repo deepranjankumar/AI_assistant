@@ -57,6 +57,13 @@ reason, status), a time-blocked schedule around your meetings and routines, anyt
 fit, and conflicts such as overlapping meetings or a deadline that cannot be met. Use the arrows to
 look at other days. **Save to Reports** keeps a copy.
 
+At the bottom of the planner:
+
+- **Reminders**: everything you asked to be reminded of, with its next time. Add one-off or
+  repeating reminders (daily, weekdays, weekly), or remove them.
+- **Daily routines**: fixed blocks that repeat, such as a morning walk or a stock check, on the
+  days you choose. Tasks are planned around them.
+
 ## Tasks
 
 Add with the **Task** button or by telling the assistant. For each task you can set a deadline (with

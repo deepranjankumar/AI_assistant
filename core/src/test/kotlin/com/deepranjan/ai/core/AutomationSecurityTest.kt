@@ -116,3 +116,62 @@ class AutomationSecurityTest {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Checksums.sha256(ByteArrayInputStream("abc".toByteArray())))
     }
 }
+
+class StreamCryptoTest {
+    private val key = javax.crypto.spec.SecretKeySpec(kotlin.random.Random(3).nextBytes(32), "AES")
+    private fun enc(data: ByteArray, flushAt: Int = -1): ByteArray = java.io.ByteArrayOutputStream().also { bytes ->
+        com.deepranjan.ai.core.security.StreamCrypto.Encryptor(bytes, key).use { o ->
+            if (flushAt in 1 until data.size) { o.write(data, 0, flushAt); o.flush(); o.write(data, flushAt, data.size - flushAt) } else o.write(data)
+        }
+    }.toByteArray()
+    private fun dec(file: ByteArray, k: javax.crypto.SecretKey = key) = com.deepranjan.ai.core.security.StreamCrypto.Decryptor(java.io.ByteArrayInputStream(file), k)
+
+    @Test fun recordingStreamRoundTripsAndHidesItsContent() {
+        for (size in listOf(0, 1, 65535, 65536, 65537, 300_000)) {
+            val data = kotlin.random.Random(size).nextBytes(size)
+            assertArrayEquals("size $size", data, dec(enc(data, flushAt = size / 3)).use { it.readBytes() })
+        }
+        val speech = "meeting audio ".repeat(5000).toByteArray()
+        assertFalse(String(enc(speech), Charsets.ISO_8859_1).contains("meeting audio"))
+        assertFalse(enc(speech).contentEquals(enc(speech)))
+    }
+
+    /** Battery dies mid-recording: everything up to the last sealed chunk is still there. */
+    @Test fun aRecordingCutShortIsReadableUpToTheLastCompleteChunk() {
+        val data = kotlin.random.Random(9).nextBytes(300_000)
+        val file = enc(data)
+        val d = dec(file.copyOf(file.size - 5000))
+        val got = d.use { it.readBytes() }
+        assertEquals(4 * 65536, got.size)
+        assertArrayEquals(data.copyOf(got.size), got)
+        assertFalse(d.damaged)
+    }
+
+    @Test fun damagedReorderedOrWronglyKeyedDataIsNeverReturned() {
+        val data = kotlin.random.Random(5).nextBytes(200_000)
+        val file = enc(data)
+        val chunk = 12 + 4 + 65536 + 16
+        // A flipped bit in the second chunk: the first chunk is returned, then reading stops and says why.
+        val flipped = file.copyOf().also { it[chunk + 100] = (it[chunk + 100].toInt() xor 1).toByte() }
+        val d = dec(flipped); val got = d.use { it.readBytes() }
+        assertArrayEquals(data.copyOf(65536), got); assertTrue(d.damaged)
+        // Swapping the first two chunks is detected at once.
+        val swapped = file.copyOfRange(chunk, 2 * chunk) + file.copyOfRange(0, chunk) + file.copyOfRange(2 * chunk, file.size)
+        val s = dec(swapped); assertEquals(0, s.use { it.readBytes() }.size); assertTrue(s.damaged)
+        // A different key yields nothing.
+        val other = javax.crypto.spec.SecretKeySpec(kotlin.random.Random(4).nextBytes(32), "AES")
+        val w = dec(file, other); assertEquals(0, w.use { it.readBytes() }.size); assertTrue(w.damaged)
+    }
+
+    @Test fun savedTranscriptionProgressRoundTrips() {
+        val segs = listOf(
+            com.deepranjan.ai.core.meeting.TranscriptSegment(30, 6010, "चलिए शुरू करते हैं", 0),
+            com.deepranjan.ai.core.meeting.TranscriptSegment(6470, 13140, "tab\tand\nnewline inside", 1),
+            com.deepranjan.ai.core.meeting.TranscriptSegment(13640, 18140, "no speaker known", -1))
+        val back = com.deepranjan.ai.core.meeting.TranscriptCodec.decode(com.deepranjan.ai.core.meeting.TranscriptCodec.encode(segs))
+        assertEquals(3, back.size)
+        assertEquals(segs[0], back[0]); assertEquals("tab and newline inside", back[1].text); assertEquals(-1, back[2].speaker)
+        assertTrue(com.deepranjan.ai.core.meeting.TranscriptCodec.decode("").isEmpty())
+        assertTrue(com.deepranjan.ai.core.meeting.TranscriptCodec.decode("garbage").isEmpty())
+    }
+}

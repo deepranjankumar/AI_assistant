@@ -73,6 +73,9 @@ data class MeetingEntity(
     val reportJson: String = "",
     /** Human-readable progress or failure reason while a recording is being processed. */
     val progressNote: String = "",
+    /** How much of the recording has been transcribed so far, in samples, and what was recognised in it. */
+    val processedSamples: Long = 0,
+    val partialSegments: String = "",
     val createdAt: String
 )
 

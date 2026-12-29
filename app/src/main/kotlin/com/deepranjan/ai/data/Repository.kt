@@ -62,8 +62,16 @@ class Repository(private val db: AppDatabase) {
     fun meetingEntity(id: Long): Flow<MeetingEntity?> = db.meetings().observeById(id)
     suspend fun allMeetings() = db.meetings().all().map { it.toModel() }
     suspend fun meeting(id: Long) = db.meetings().byId(id)?.toModel()
-    suspend fun saveMeeting(m: Meeting, progressNote: String = ""): Long =
-        if (m.id == 0L) db.meetings().insert(m.toEntity(progressNote)) else { db.meetings().update(m.toEntity(progressNote)); m.id }
+    /** Saves the meeting, keeping whatever transcription progress is already stored for it. */
+    suspend fun saveMeeting(m: Meeting, progressNote: String = ""): Long {
+        if (m.id == 0L) return db.meetings().insert(m.toEntity(progressNote))
+        val old = db.meetings().byId(m.id)
+        db.meetings().update(m.toEntity(progressNote, old?.processedSamples ?: 0, old?.partialSegments.orEmpty()))
+        return m.id
+    }
+    /** Transcription progress, saved after every window so interrupted processing continues instead of starting over. */
+    suspend fun meetingProgress(id: Long): Pair<Long, String> = db.meetings().byId(id)?.let { it.processedSamples to it.partialSegments } ?: (0L to "")
+    suspend fun setMeetingTranscriptionProgress(id: Long, processedSamples: Long, segments: String) = db.meetings().setProgress(id, processedSamples, segments)
     suspend fun setMeetingProgress(id: Long, status: MeetingStatus, note: String) {
         db.meetings().byId(id)?.let { db.meetings().update(it.copy(status = status.name, progressNote = note)) }
     }

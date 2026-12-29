@@ -22,6 +22,18 @@ data class TranscriptSegment(val startMs: Long, val endMs: Long, val text: Strin
 /** A stretch of audio attributed to one speaker by diarization. */
 data class SpeakerTurn(val startMs: Long, val endMs: Long, val speaker: Int)
 
+/** Compact text form of transcript segments, for saving progress part-way through a long recording. */
+object TranscriptCodec {
+    fun encode(segments: List<TranscriptSegment>): String =
+        segments.joinToString("\n") { "${it.startMs}\t${it.endMs}\t${it.speaker}\t${it.text.replace('\n', ' ').replace('\t', ' ')}" }
+
+    fun decode(text: String): List<TranscriptSegment> = text.lines().mapNotNull { line ->
+        val p = line.split('\t', limit = 4)
+        if (p.size < 4) null
+        else TranscriptSegment(p[0].toLongOrNull() ?: return@mapNotNull null, p[1].toLongOrNull() ?: return@mapNotNull null, p[3], p[2].toIntOrNull() ?: -1)
+    }
+}
+
 object SpeakerAssigner {
     /** Gives each transcript segment the speaker whose turn overlaps it most. Unmatched segments keep -1. */
     fun assign(segments: List<TranscriptSegment>, turns: List<SpeakerTurn>): List<TranscriptSegment> {

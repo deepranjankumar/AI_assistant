@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "7f40566808adab718f15ea8f1c773b4a",
+    "identityHash": "17352323dae394d63f87600217211018",
     "entities": [
       {
         "tableName": "projects",
@@ -301,7 +301,7 @@
       },
       {
         "tableName": "meetings",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `start` TEXT NOT NULL, `durationMinutes` INTEGER NOT NULL, `attendees` TEXT NOT NULL, `location` TEXT NOT NULL, `projectId` INTEGER, `status` TEXT NOT NULL, `audioPath` TEXT, `transcript` TEXT NOT NULL, `reportJson` TEXT NOT NULL, `progressNote` TEXT NOT NULL, `createdAt` TEXT NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `start` TEXT NOT NULL, `durationMinutes` INTEGER NOT NULL, `attendees` TEXT NOT NULL, `location` TEXT NOT NULL, `projectId` INTEGER, `status` TEXT NOT NULL, `audioPath` TEXT, `transcript` TEXT NOT NULL, `reportJson` TEXT NOT NULL, `progressNote` TEXT NOT NULL, `processedSamples` INTEGER NOT NULL, `partialSegments` TEXT NOT NULL, `createdAt` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -370,6 +370,18 @@
           {
             "fieldPath": "progressNote",
             "columnName": "progressNote",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "processedSamples",
+            "columnName": "processedSamples",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "partialSegments",
+            "columnName": "partialSegments",
             "affinity": "TEXT",
             "notNull": true
           },
@@ -791,7 +803,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7f40566808adab718f15ea8f1c773b4a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '17352323dae394d63f87600217211018')"
     ]
   }
 }

@@ -90,9 +90,11 @@ class SettingsStore(private val context: Context) {
     private fun time(p: Preferences, k: Preferences.Key<String>, d: LocalTime) = p[k]?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: d
     private fun date(p: Preferences, k: Preferences.Key<String>) = p[k]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
-    val flow: Flow<AppSettings> = context.dataStore.data.map { p ->
+    val flow: Flow<AppSettings> = context.dataStore.data.map(::decode)
+
+    private fun decode(p: Preferences): AppSettings {
         val d = AppSettings()
-        AppSettings(
+        return AppSettings(
             onboarded = p[K.onboarded] ?: false,
             planner = PlannerSettings(
                 userName = p[K.userName] ?: d.planner.userName,
@@ -131,8 +133,7 @@ class SettingsStore(private val context: Context) {
 
     suspend fun update(block: (AppSettings) -> AppSettings) {
         context.dataStore.edit { p ->
-            val cur = flow.first()
-            val s = block(cur)
+            val s = block(decode(p))          // the values being edited, read inside the same transaction
             p[K.onboarded] = s.onboarded
             p[K.userName] = s.planner.userName
             p[K.userNameHi] = s.planner.userNameHi

@@ -39,7 +39,7 @@ requiring the network.
 |---|---|
 | Database (tasks, meetings, transcripts, memory, reports, chat) | SQLCipher: AES-256, whole file. The 32-byte passphrase is random, generated on first run. |
 | Database passphrase | Stored only encrypted by an AES-256-GCM key in the **Android Keystore** (StrongBox if the phone has it, otherwise the TEE). The key cannot be exported. |
-| Meeting recordings | Encrypted as they are recorded, AES-256-GCM in 64 KB authenticated chunks, same Keystore key. Processing decrypts in memory; no plain audio is written to disk. |
+| Meeting recordings | Encrypted as they are recorded: AES-256-GCM in 64 KB chunks, each authenticated and bound to its position. Every recording has its own random key, stored in the file encrypted by the Keystore key. Processing decrypts in memory; no plain audio is written to disk. |
 | Settings | Not sensitive (times, toggles, name). Plain, in app-private storage. |
 | Model files | Public files, not secret. Verified by SHA-256 before use. |
 | Backups | Created only by you. PBKDF2-HMAC-SHA256 (310,000 iterations) + AES-256-GCM in authenticated chunks; truncation, reordering and edits are detected. |
@@ -109,6 +109,7 @@ optionally the models. Uninstalling removes everything and destroys the encrypti
 | Claim | Check | Where it ran |
 |---|---|---|
 | Backup encryption round-trips; wrong password, tampering, truncation detected | Unit tests | Laptop |
+| Recording encryption: round-trip, cut-short file readable to last chunk, damage / reordering / wrong key yield nothing | Unit tests | Laptop |
 | Offline lock, HTTPS-only, host allow-list | Unit tests | Laptop |
 | No networking outside `NetworkGate`; no telemetry SDKs | Source-scanning test | Laptop |
 | Bad-checksum model rejected; archive path escape rejected | Unit tests | Laptop |

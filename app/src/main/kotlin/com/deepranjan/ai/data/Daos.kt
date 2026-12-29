@@ -46,6 +46,7 @@ interface MeetingDao {
     @Query("SELECT * FROM meetings WHERE id = :id") suspend fun byId(id: Long): MeetingEntity?
     @Query("SELECT * FROM meetings WHERE id = :id") fun observeById(id: Long): Flow<MeetingEntity?>
     @Query("SELECT * FROM meetings WHERE status IN ('RECORDED','PROCESSING')") suspend fun unprocessed(): List<MeetingEntity>
+    @Query("UPDATE meetings SET processedSamples = :samples, partialSegments = :segments WHERE id = :id") suspend fun setProgress(id: Long, samples: Long, segments: String)
     @Insert suspend fun insert(e: MeetingEntity): Long
     @Update suspend fun update(e: MeetingEntity)
     @Delete suspend fun delete(e: MeetingEntity)

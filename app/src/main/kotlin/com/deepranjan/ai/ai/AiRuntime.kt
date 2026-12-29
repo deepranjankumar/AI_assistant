@@ -60,7 +60,7 @@ class AiRuntime(
     private val _status = MutableStateFlow(AiStatus())
     val status: StateFlow<AiStatus> = _status
 
-    private val nativeDir: String get() = context.applicationInfo.nativeLibraryDir
+    private val nativeDir: String get() = context.applicationInfo.nativeLibraryDir.orEmpty()
 
     // ------------------------------------------------------------------ which model
 

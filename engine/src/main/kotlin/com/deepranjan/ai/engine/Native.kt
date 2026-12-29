@@ -10,6 +10,13 @@ object NativeLibs {
     val isAndroid: Boolean = System.getProperty("java.vm.name").orEmpty().contains("Dalvik", ignoreCase = true) ||
         System.getProperty("java.vendor").orEmpty().contains("Android", ignoreCase = true)
 
+    /**
+     * Android only: the app's native library folder. The CPU backend ships as several libraries
+     * (one per instruction-set level) that are found and loaded from here at run time. Set once
+     * when the app starts, before any model is used.
+     */
+    @Volatile var backendDir: String = ""
+
     private val loaded = HashSet<String>()
 
     @Synchronized

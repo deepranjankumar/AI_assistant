@@ -24,12 +24,16 @@ data class GenerationStats(
 object LlamaRuntime {
     @Volatile private var ready = false
 
-    /** @param backendDir on Android, the app's native library folder; ignored on desktop. */
+    /**
+     * Loads the native library and registers the compute backends. Speech recognition shares the
+     * same backends, so it calls this too: on Android nothing can run until they have been loaded.
+     * @param backendDir on Android, the app's native library folder (defaults to [NativeLibs.backendDir]); ignored on desktop.
+     */
     @Synchronized
     fun ensureInit(backendDir: String = "") {
         if (ready) return
         NativeLibs.load("deepranjan_llm")
-        LlamaNative.nativeInit(backendDir.toByteArray(Charsets.UTF_8))
+        LlamaNative.nativeInit(backendDir.ifEmpty { NativeLibs.backendDir }.toByteArray(Charsets.UTF_8))
         ready = true
     }
 

@@ -99,12 +99,14 @@ text and the Hindi speech script.
 ```
 MeetingRecordingService (foreground, microphone type, user-started, permanent notification)
   -> 16 kHz mono PCM, encrypted in 64 KB authenticated chunks as it is written
+     (per-file AES-256 key, itself encrypted by the Android Keystore key)
 MeetingProcessor (WorkManager, foreground)
   -> decrypt in ~5 minute windows cut at quiet moments   (never the whole recording in memory or plain on disk)
   -> voice-activity detection (Silero, via whisper.cpp)  -> utterance-sized chunks (<= 12 s)
   -> whisper.cpp per chunk                                -> transcript segments with times
   -> optional speaker labels (pyannote segmentation + speaker embeddings, matched across windows)
-  -> transcript saved                                     (a retry continues from here)
+  -> progress saved after every window                     (an interrupted run continues, it does not start over)
+  -> transcript saved
   -> MeetingSummarizer: one pass if it fits the context, else notes per part then a combined report
   -> report saved, notification
 ```

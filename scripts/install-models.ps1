@@ -37,11 +37,24 @@ foreach ($m in $selected) {
 if ($Push) {
     Find-Sdk; Adb-One
     $target = "/sdcard/Android/data/$AppId/files/import"
-    & adb shell "mkdir -p $target"
-    if ($LASTEXITCODE -ne 0) { Fail "Could not create $target on the phone. Install and open the app once first." }
-    foreach ($f in $files) { Write-Host "push      $(Split-Path -Leaf $f)"; & adb push $f "$target/"; if ($LASTEXITCODE -ne 0) { Fail "adb push failed." } }
-    Write-Host ""
-    Write-Host "Copied. On the phone: Settings > AI models > Install copied files."
+    & adb shell "ls $target" 2>$null | Out-Null
+    $ok = ($LASTEXITCODE -eq 0)
+    if ($ok) { & adb push $files[0] "$target/" 2>$null | Out-Null; $ok = ($LASTEXITCODE -eq 0) }
+    if ($ok) {
+        foreach ($f in ($files | Select-Object -Skip 1)) { Write-Host "push      $(Split-Path -Leaf $f)"; & adb push $f "$target/"; if ($LASTEXITCODE -ne 0) { Fail "adb push failed." } }
+        Write-Host ""
+        Write-Host "Copied. On the phone: Settings > AI models > Install copied files."
+    } else {
+        # Some Android versions do not let a computer write into an app's own folder. Use Downloads instead.
+        $alt = "/sdcard/Download/DeepranjanAI"
+        & adb shell "mkdir -p $alt"
+        if ($LASTEXITCODE -ne 0) { Fail "Could not write to the phone's storage. Is the phone unlocked and was the app opened once?" }
+        foreach ($f in $files) { Write-Host "push      $(Split-Path -Leaf $f)"; & adb push $f "$alt/"; if ($LASTEXITCODE -ne 0) { Fail "adb push failed." } }
+        Write-Host ""
+        Write-Host "Copied to Downloads/DeepranjanAI on the phone."
+        Write-Host "On the phone: Settings > AI models > Import from file, and pick each file (keep the file names unchanged;"
+        Write-Host "the app recognises them and verifies the checksums)."
+    }
 } else {
     Write-Host ""
     Write-Host "Models are in $dest. Run again with -Push to copy them to the phone."

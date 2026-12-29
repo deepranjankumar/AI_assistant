@@ -72,11 +72,12 @@ class DeviceTest {
         // Recording-style stream: 300 KB in 64 KB authenticated chunks.
         val data = Random(1).nextBytes(300_000)
         val out = ByteArrayOutputStream()
-        KeystoreCrypto.ChunkedOutputStream(out).use { it.write(data, 0, 100_000); it.flush(); it.write(data, 100_000, 200_000) }
+        KeystoreCrypto.recordingOutput(out).use { it.write(data, 0, 100_000); it.flush(); it.write(data, 100_000, 200_000) }
         val file = out.toByteArray()
-        assertArrayEquals(data, KeystoreCrypto.ChunkedInputStream(ByteArrayInputStream(file)).use { it.readBytes() })
+        assertFalse("audio must not be stored in the clear", file.toList().windowed(64, 4096).any { w -> data.toList().windowed(64, 4096).contains(w) })
+        assertArrayEquals(data, KeystoreCrypto.recordingInput(ByteArrayInputStream(file)).use { it.readBytes() })
         // A file cut off mid-write (battery died) still yields every complete chunk before the cut.
-        val cut = KeystoreCrypto.ChunkedInputStream(ByteArrayInputStream(file.copyOf(file.size - 5000))).use { it.readBytes() }
+        val cut = KeystoreCrypto.recordingInput(ByteArrayInputStream(file.copyOf(file.size - 5000))).use { it.readBytes() }
         assertTrue(cut.size in 100_000 until data.size)
         assertArrayEquals(data.copyOf(cut.size), cut)
 

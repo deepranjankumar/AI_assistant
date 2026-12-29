@@ -53,10 +53,21 @@ done <<< "$LIST"
 if [ "$PUSH" = "1" ]; then
     find_sdk; adb_one
     TARGET="/sdcard/Android/data/$APP_ID/files/import"
-    adb shell "mkdir -p $TARGET" || die "Could not create $TARGET on the phone. Install and open the app once first."
-    for f in "${FILES[@]}"; do echo "push      $(basename "$f")"; adb push "$f" "$TARGET/"; done
-    echo
-    echo "Copied. On the phone: Settings > AI models > Install copied files."
+    if adb shell "ls $TARGET" >/dev/null 2>&1 && adb push "${FILES[0]}" "$TARGET/" >/dev/null 2>&1; then
+        for f in "${FILES[@]:1}"; do echo "push      $(basename "$f")"; adb push "$f" "$TARGET/"; done
+        echo
+        echo "Copied. On the phone: Settings > AI models > Install copied files."
+    else
+        # Some Android versions do not let a computer write into an app's own folder. Use Downloads instead.
+        ALT="/sdcard/Download/DeepranjanAI"
+        adb shell "mkdir -p $ALT" || die "Could not write to the phone's storage. Is the phone unlocked and was the app opened once?"
+        for f in "${FILES[@]}"; do echo "push      $(basename "$f")"; adb push "$f" "$ALT/"; done
+        echo
+        echo "Copied to Downloads/DeepranjanAI on the phone."
+        echo "On the phone: Settings > AI models > Import from file, and pick each file (keep the file names unchanged;"
+        echo "the app recognises them and verifies the checksums). Voice and speaker archives (.tar.bz2) are imported the same way"
+        echo "from the Language model section's Import button."
+    fi
 else
     echo
     echo "Models are in $DEST. Run again with --push to copy them to the phone."

@@ -90,12 +90,14 @@ open class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.deepranjan.ai.engine.NativeLibs.backendDir = applicationInfo.nativeLibraryDir.orEmpty()
         Notifications.createChannels(this)
         graph = createGraph()
         // The offline lock follows the user's setting from the first moment.
         graph.settings.flow.onEach { NetworkGate.offlineLock = it.offlineLock }.launchIn(graph.scope)
         if (runStartupWork) graph.scope.launch(Dispatchers.IO) {
             graph.installBundledAssets()
+            graph.models.importDir              // creates the folder that scripts/install-models pushes into
             graph.scheduler.scheduleAll()
             AutomationRunner(this@App, graph).catchUp(maySpeak = false)
             graph.resumeUnfinishedMeetings()

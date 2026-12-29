@@ -98,7 +98,7 @@ class MeetingRecordingService : Service() {
         try {
             check(rec.state == AudioRecord.STATE_INITIALIZED) { "The microphone could not be opened" }
             graph.repo.meeting(meetingId)?.let { graph.repo.saveMeeting(it.copy(status = MeetingStatus.RECORDING, audioPath = file.path, start = started), "Recording") }
-            KeystoreCrypto.ChunkedOutputStream(file.outputStream().buffered()).use { out ->
+            KeystoreCrypto.recordingOutput(file.outputStream().buffered()).use { out ->
                 rec.startRecording()
                 val buf = ShortArray(Audio.SAMPLE_RATE / 10)
                 val bytes = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
