@@ -49,6 +49,14 @@ set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER   OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY}/whisper.cpp whisper.cpp)
 
+if(ANDROID AND ANDROID_ABI STREQUAL "x86_64")
+    # x86_64 Android is only ever an emulator (phones are arm64). Under the emulator's software CPU
+    # mode, a vectorised loop in whisper.cpp's audio pre-processing faults: the instruction reads
+    # 8 bytes on a real processor but the emulated one reads 16, past the end of the buffer.
+    # Turning auto-vectorisation off for this one target on this one ABI avoids it.
+    target_compile_options(whisper PRIVATE -fno-vectorize -fno-slp-vectorize)
+endif()
+
 # ---- JNI libraries ------------------------------------------------------------------------------
 add_library(deepranjan_llm SHARED llm_jni.cpp)
 target_include_directories(deepranjan_llm PRIVATE

@@ -310,7 +310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val restartNeeded = MutableStateFlow(false)
     fun importBackup(uri: Uri, password: String) = launch {
         working.value = "Restoring backup"
-        try { g.backup.import(g.db, g.databasePassphrase(), uri, password.toCharArray()); restartNeeded.value = true }
+        try { g.backup.import(g.db, uri, password.toCharArray()); restartNeeded.value = true }
         catch (e: WrongPasswordException) { toast("Wrong password, or the backup file is damaged. Nothing was changed.") }
         finally { working.value = null }
     }

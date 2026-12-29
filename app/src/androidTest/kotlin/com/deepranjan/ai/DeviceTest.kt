@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -146,12 +147,13 @@ class DeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitUntil(120_000) { runCatching { compose.onNodeWithText("TODAY'S PRIORITIES").assertIsDisplayed() }.isSuccess }
             compose.onNodeWithText("Hear today's plan").assertIsDisplayed()
-            compose.onNodeWithText("Tasks").performClick()
+            // "Tasks" is both a bottom-bar tab and an entry in the (closed) side menu; tap the visible tab.
+            compose.onAllNodesWithText("Tasks")[0].performClick()
             compose.waitUntil(60_000) { runCatching { compose.onNodeWithText("Commitments").assertIsDisplayed() }.isSuccess }
         }
     }
 
-    @Test fun f2_backupIsEncryptedAndContainsTheData() = runBlocking<Unit> {
+    @Test fun f2_backupIsEncryptedAndCanBeOpenedOnlyWithThePassword() = runBlocking<Unit> {
         val marker = "BACKUP-MARKER-${System.nanoTime()}"
         val id = graph.repo.saveTask(Task(title = marker, createdAt = LocalDateTime.now()))
         val out = File(app.cacheDir, "test-backup.drbk").apply { delete() }
@@ -160,21 +162,27 @@ class DeviceTest {
         val file = out.readBytes()
         assertTrue(file.size > 1000)
         assertFalse("backup must not contain the data in clear text", String(file, Charsets.ISO_8859_1).contains(marker))
-        // With the password it opens to a zip holding a plain SQLite database that contains the task.
-        val zip = ByteArrayOutputStream()
-        com.deepranjan.ai.core.security.BackupCrypto.decrypt(ByteArrayInputStream(file), zip, password)
-        var db: ByteArray? = null
-        java.util.zip.ZipInputStream(ByteArrayInputStream(zip.toByteArray())).use { z -> while (true) { val e = z.nextEntry ?: break; if (e.name == "deepranjan.db") db = z.readBytes() } }
-        assertNotNull(db)
-        val text = String(db!!, Charsets.ISO_8859_1)
-        assertTrue(text.startsWith("SQLite format 3")); assertTrue(text.contains(marker))
+
         // A wrong password opens nothing.
-        val wrong = runCatching { com.deepranjan.ai.core.security.BackupCrypto.decrypt(ByteArrayInputStream(file), ByteArrayOutputStream(), "wrong password".toCharArray()) }
+        val wrong = runCatching { graph.backup.open(ByteArrayInputStream(file), "wrong password".toCharArray()) }
         assertTrue(wrong.exceptionOrNull() is com.deepranjan.ai.core.security.WrongPasswordException)
-        // The temporary plain copy is gone and the app's own database still works.
-        assertFalse(File(app.cacheDir, "export-plain.db").exists())
+
+        // With the password: the database inside is still encrypted on its own, and opens with the key
+        // that travels with it. This is exactly what a restore on another phone does.
+        val contents = graph.backup.open(ByteArrayInputStream(file), password)
+        assertFalse(String(contents.database, Charsets.ISO_8859_1).startsWith("SQLite format 3"))
+        assertFalse(String(contents.database, Charsets.ISO_8859_1).contains(marker))
+        val restored = File(app.cacheDir, "restored-check.db").apply { writeBytes(contents.database) }
+        val db = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(restored.path, contents.databasePassphrase, null,
+            net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READONLY, null, null)
+        val found = db.rawQuery("SELECT COUNT(*) FROM tasks WHERE title = ?", arrayOf(marker)).use { c -> c.moveToFirst(); c.getInt(0) }
+        db.close()
+        assertEquals("the task saved before the backup is in the restored database", 1, found)
+
+        // The app's own database is untouched and still works.
         assertEquals(marker, graph.repo.task(id)!!.title)
-        graph.repo.deleteTask(graph.repo.task(id)!!); out.delete()
+        graph.repo.deleteTask(graph.repo.task(id)!!); out.delete(); restored.delete()
+        File(restored.path + "-wal").delete(); File(restored.path + "-shm").delete()
     }
 
     // ------------------------------------------------------------------ with model files on the device

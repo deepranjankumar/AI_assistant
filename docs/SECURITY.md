@@ -42,7 +42,7 @@ requiring the network.
 | Meeting recordings | Encrypted as they are recorded: AES-256-GCM in 64 KB chunks, each authenticated and bound to its position. Every recording has its own random key, stored in the file encrypted by the Keystore key. Processing decrypts in memory; no plain audio is written to disk. |
 | Settings | Not sensitive (times, toggles, name). Plain, in app-private storage. |
 | Model files | Public files, not secret. Verified by SHA-256 before use. |
-| Backups | Created only by you. PBKDF2-HMAC-SHA256 (310,000 iterations) + AES-256-GCM in authenticated chunks; truncation, reordering and edits are detected. |
+| Backups | Created only by you. The encrypted database file plus its key, inside an archive encrypted with your password: PBKDF2-HMAC-SHA256 (310,000 iterations) + AES-256-GCM in authenticated chunks; truncation, reordering and edits are detected. |
 
 Android's cloud backup and device-to-device transfer are switched off for this app
 (`allowBackup="false"`, data-extraction rules excluding everything).
@@ -56,8 +56,9 @@ Android's cloud backup and device-to-device transfer are switched off for this a
   unlocked.
 - **If you uninstall the app or clear its data, the Keystore key is destroyed and the data cannot
   be recovered** except from a backup you made. A backup password cannot be recovered either.
-- While creating or restoring a backup, an unencrypted copy of the database exists briefly in the
-  app's private cache; it is overwritten with zeros and deleted afterwards.
+- A backup file holds the database as it is on the phone (still encrypted) together with the key
+  that opens it, all inside an archive encrypted with your password. No unencrypted copy of the
+  database is written at any point. The strength of a backup is the strength of its password.
 - Text shown on screen can be captured by screenshots and by accessibility services you have
   enabled.
 

@@ -6,98 +6,98 @@ import com.deepranjan.ai.core.security.BackupCrypto
 import com.deepranjan.ai.data.AppDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
+/** What a backup file holds once opened with the user's password. */
+class BackupContents(val database: ByteArray, val databasePassphrase: ByteArray)
+
 /**
- * Backups that can safely leave the phone. The database on the device is encrypted with a key
- * that cannot be exported, so a backup re-encrypts a plain copy of the data with a password the
- * user chooses (PBKDF2 + AES-256-GCM, see BackupCrypto). The plain copy only ever exists in the
- * app's private cache for the moment it takes to encrypt it.
+ * Backups that can safely leave the phone.
  *
+ * On the device the database is encrypted with a passphrase that is itself locked to this phone's
+ * Keystore, so the database file alone is useless anywhere else. A backup therefore contains the
+ * database file exactly as it is on disk (still encrypted) together with its passphrase, and the
+ * whole archive is encrypted with a password the user chooses (PBKDF2 + AES-256-GCM, see
+ * BackupCrypto). No unencrypted copy of the data is written anywhere at any point.
+ *
+ * Restoring puts the database file back and locks its passphrase to the new phone's Keystore.
  * Meeting recordings are not included: they are large, and stay protected on the device.
  */
 class BackupManager(private val context: Context) {
 
     suspend fun export(db: AppDatabase, passphrase: ByteArray, target: Uri, password: CharArray) = withContext(Dispatchers.IO) {
-        val plain = File(context.cacheDir, "export-plain.db")
-        try {
-            plain.delete()
-            // Flush the write-ahead log, then let SQLCipher write an unencrypted copy.
-            db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
-            val src = SQLiteDatabase.openDatabase(context.getDatabasePath(AppDatabase.FILE_NAME).path, passphrase, null, SQLiteDatabase.OPEN_READWRITE, null, null)
-            try {
-                src.rawExecSQL("ATTACH DATABASE '${plain.path.replace("'", "''")}' AS plaintext KEY ''")
-                src.rawExecSQL("SELECT sqlcipher_export('plaintext')")
-                src.rawExecSQL("DETACH DATABASE plaintext")
-            } finally {
-                src.close()
-            }
-            val zip = ByteArrayOutputStream()
-            ZipOutputStream(zip).use { z ->
-                z.putNextEntry(ZipEntry("deepranjan.db")); FileInputStream(plain).use { it.copyTo(z) }; z.closeEntry()
-                z.putNextEntry(ZipEntry("format.txt")); z.write("deepranjan-ai-backup 1".toByteArray()); z.closeEntry()
-            }
-            context.contentResolver.openOutputStream(target)?.use { out ->
-                BackupCrypto.encrypt(ByteArrayInputStream(zip.toByteArray()), out, password)
-            } ?: throw IllegalStateException("Could not open the backup destination")
-        } finally {
-            overwriteAndDelete(plain)
+        require(passphrase.isNotEmpty()) { "The database key is not available" }
+        val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
+        // Move everything from the write-ahead log into the main file, then copy it while holding a
+        // transaction so nothing can change underneath.
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        var snapshot = ByteArray(0)
+        db.runInTransaction { snapshot = dbFile.readBytes() }
+        check(snapshot.size > 1024) { "The database file could not be read" }
+
+        val zip = ByteArrayOutputStream()
+        ZipOutputStream(zip).use { z ->
+            z.putNextEntry(ZipEntry(ENTRY_FORMAT)); z.write(FORMAT.toByteArray()); z.closeEntry()
+            z.putNextEntry(ZipEntry(ENTRY_DB)); z.write(snapshot); z.closeEntry()
+            z.putNextEntry(ZipEntry(ENTRY_KEY)); z.write(passphrase); z.closeEntry()
         }
+        context.contentResolver.openOutputStream(target)?.use { out ->
+            BackupCrypto.encrypt(ByteArrayInputStream(zip.toByteArray()), out, password)
+        } ?: throw IllegalStateException("Could not open the backup destination")
+    }
+
+    /**
+     * Opens a backup. Nothing on the phone is touched.
+     * @throws com.deepranjan.ai.core.security.WrongPasswordException on a wrong password or damaged file
+     */
+    fun open(source: InputStream, password: CharArray): BackupContents {
+        val zipBytes = ByteArrayOutputStream()
+        BackupCrypto.decrypt(source, zipBytes, password)
+        var database: ByteArray? = null
+        var key: ByteArray? = null
+        var format: String? = null
+        ZipInputStream(ByteArrayInputStream(zipBytes.toByteArray())).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                when (e.name) {
+                    ENTRY_DB -> database = z.readBytes()
+                    ENTRY_KEY -> key = z.readBytes()
+                    ENTRY_FORMAT -> format = String(z.readBytes())
+                }
+            }
+        }
+        require(format == FORMAT) { "This backup was made by a different version and cannot be read" }
+        val d = database; val k = key
+        require(d != null && d.size > 1024 && k != null && k.size == 32) { "The backup is incomplete" }
+        return BackupContents(d, k)
     }
 
     /**
      * Restores a backup over the current data. The app must be restarted afterwards.
-     * @throws com.deepranjan.ai.core.security.WrongPasswordException on a wrong password or damaged file
+     * The backup is opened and checked completely before anything on the phone is replaced.
      */
-    suspend fun import(db: AppDatabase, passphrase: ByteArray, source: Uri, password: CharArray) = withContext(Dispatchers.IO) {
-        val plain = File(context.cacheDir, "import-plain.db")
-        try {
-            val zipBytes = ByteArrayOutputStream()
-            context.contentResolver.openInputStream(source)?.use { BackupCrypto.decrypt(it, zipBytes, password) }
-                ?: throw IllegalStateException("Could not open the backup file")
-            var found = false
-            ZipInputStream(ByteArrayInputStream(zipBytes.toByteArray())).use { z ->
-                while (true) {
-                    val e = z.nextEntry ?: break
-                    if (e.name == "deepranjan.db") { FileOutputStream(plain).use { z.copyTo(it) }; found = true }
-                }
-            }
-            require(found) { "The backup does not contain a database" }
-            db.close()
-            val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
-            listOf(dbFile, File(dbFile.path + "-wal"), File(dbFile.path + "-shm")).forEach { it.delete() }
-            // Re-encrypt the restored data with this device's own key: open a new encrypted database
-            // the same way the app does, and copy the plain one into it.
-            val enc = SQLiteDatabase.openOrCreateDatabase(dbFile.path, passphrase, null, null, null)
-            try {
-                enc.rawExecSQL("ATTACH DATABASE '${plain.path.replace("'", "''")}' AS plaintext KEY ''")
-                enc.rawExecSQL("SELECT sqlcipher_export('main', 'plaintext')")
-                val version = enc.rawQuery("PRAGMA plaintext.user_version", arrayOf<String>()).use { c -> if (c.moveToFirst()) c.getInt(0) else 1 }
-                enc.rawExecSQL("PRAGMA user_version = $version")
-                enc.rawExecSQL("DETACH DATABASE plaintext")
-            } finally {
-                enc.close()
-            }
-        } finally {
-            overwriteAndDelete(plain)
-        }
+    suspend fun import(db: AppDatabase, source: Uri, password: CharArray) = withContext(Dispatchers.IO) {
+        val contents = context.contentResolver.openInputStream(source)?.use { open(it, password) }
+            ?: throw IllegalStateException("Could not open the backup file")
+        db.close()
+        val dbFile = context.getDatabasePath(AppDatabase.FILE_NAME)
+        val tmp = File(dbFile.path + ".restore")
+        tmp.writeBytes(contents.database)
+        listOf(File(dbFile.path + "-wal"), File(dbFile.path + "-shm")).forEach { it.delete() }
+        check(tmp.renameTo(dbFile)) { "Could not put the restored database in place" }
+        DatabaseKey.replace(context, contents.databasePassphrase)
     }
 
-    private fun overwriteAndDelete(f: File) {
-        if (!f.exists()) return
-        runCatching {
-            val len = f.length()
-            FileOutputStream(f).use { o -> val zeros = ByteArray(1 shl 16); var left = len; while (left > 0) { val n = minOf(left, zeros.size.toLong()).toInt(); o.write(zeros, 0, n); left -= n } }
-        }
-        f.delete()
-        File(f.path + "-journal").delete()
+    companion object {
+        private const val FORMAT = "deepranjan-ai-backup 2"
+        private const val ENTRY_FORMAT = "format.txt"
+        private const val ENTRY_DB = "deepranjan.db"
+        private const val ENTRY_KEY = "database.key"
     }
 }

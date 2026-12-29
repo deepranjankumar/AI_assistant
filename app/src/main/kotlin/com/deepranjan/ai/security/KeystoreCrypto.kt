@@ -100,4 +100,13 @@ object DatabaseKey {
     }
 
     fun exists(context: Context) = File(context.filesDir, FILE).isFile
+
+    /** Used when restoring a backup: the restored database's passphrase is locked to this phone's Keystore. */
+    @Synchronized
+    fun replace(context: Context, passphrase: ByteArray) {
+        require(passphrase.size == 32) { "Unexpected database key length" }
+        val tmp = File(context.filesDir, "$FILE.tmp")
+        tmp.writeBytes(KeystoreCrypto.encrypt(passphrase))
+        check(tmp.renameTo(File(context.filesDir, FILE))) { "Could not store the database key" }
+    }
 }
