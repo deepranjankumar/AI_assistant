@@ -202,6 +202,15 @@ Java_com_deepranjan_ai_engine_LlamaNative_nativeCountTokens(JNIEnv * env, jclass
     return (jint) common_tokenize(llama_model_get_vocab(h->model), text, false, false).size();
 }
 
+// Changes how many processor threads the loaded model uses, without reloading it.
+JNIEXPORT void JNICALL
+Java_com_deepranjan_ai_engine_LlamaNative_nativeSetThreads(JNIEnv *, jclass, jlong handle, jint n_threads) {
+    auto * h = reinterpret_cast<LlmHandle *>(handle);
+    if (h == nullptr || n_threads < 1) return;
+    std::lock_guard<std::mutex> lock(h->mutex);
+    llama_set_n_threads(h->ctx, n_threads, n_threads);
+}
+
 JNIEXPORT void JNICALL
 Java_com_deepranjan_ai_engine_LlamaNative_nativeAbort(JNIEnv *, jclass, jlong handle) {
     auto * h = reinterpret_cast<LlmHandle *>(handle);

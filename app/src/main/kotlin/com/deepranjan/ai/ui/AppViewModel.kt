@@ -298,6 +298,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val benchmark = MutableStateFlow<String?>(null)
     fun runBenchmark() = launch { working.value = "Measuring speed"; try { benchmark.value = g.ai.benchmark() } finally { working.value = null } }
 
+    fun tune() = launch {
+        working.value = "Tuning for this phone"
+        try { benchmark.value = g.ai.tune { working.value = it }.text() } finally { working.value = null }
+    }
+
     val ttsStatus = MutableStateFlow<TtsStatus?>(null)
     fun refreshTts() = launch { ttsStatus.value = g.speaker.status() }
     fun testVoice() = speak("नमस्ते ${settings.value.planner.userNameHi}। मैं आपका निजी सहायक हूँ और बिना इंटरनेट के हिंदी में बोल सकता हूँ।")

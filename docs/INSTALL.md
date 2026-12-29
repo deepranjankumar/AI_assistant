@@ -87,17 +87,30 @@ language model with weaker Hindi, 1.3 GB), `--only tts-hi-priyamvada` (female vo
 **Alternative: download on the phone.** In Settings > Privacy turn **Offline lock** off, press
 Download for each model in Settings > AI models, then turn the lock back on.
 
-## 5. First-run checklist on the phone
+## 5. Check everything on the phone
 
-This app has not been run on the physical target phone. Please go through this once and note
-anything that fails; [TROUBLESHOOTING.md](TROUBLESHOOTING.md) covers the likely causes.
+This app has not been run on the physical target phone, so the first thing to do with it is the
+acceptance run, which does stages 2 to 4 above and then tests every feature on the phone:
+
+```bash
+scripts/acceptance.sh --with-reboot        # Windows: scripts\acceptance.ps1 -WithReboot
+```
+
+It reports what works, what is slow and what to change, and leaves the language model tuned for
+the phone. See [ACCEPTANCE.md](ACCEPTANCE.md).
+
+### By hand
+
+The same ground can be covered manually. [TROUBLESHOOTING.md](TROUBLESHOOTING.md) covers the
+likely causes of anything that fails.
 
 1. Open the app, enter your name, allow notifications.
 2. Settings > **Reliability**: every line should be green. Allow the microphone, and set battery
    use to unrestricted (Nothing OS otherwise delays background work).
 3. Settings > AI models: the four recommended models show "Installed and verified".
-4. Settings > AI > **Measure speed on this phone**. Note the tokens per second. This number is not
-   known in advance; see MODEL_SELECTION.md for what to do if it is too slow.
+4. Settings > AI > **Tune for this phone**. It measures the language model at several thread counts,
+   keeps the best and tells you how the assistant will feel. This number is not known in advance; see
+   MODEL_SELECTION.md for what to do if it is too slow.
 5. Settings > Voice > **Test voice**: you should hear Hindi.
 6. Assistant: type `कल मुझे distributor से मिलना है`. A task for tomorrow should appear in Tasks.
 7. Assistant: tap the microphone and say the same sentence.

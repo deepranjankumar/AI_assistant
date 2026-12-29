@@ -35,21 +35,26 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 git clone --recurse-submodules <this repository>
 cd AI_Assistant
 scripts/setup-dev.sh            # once: Android SDK packages, native sources
-scripts/test.sh                 # unit tests
-scripts/build-android.sh        # dist/DeepranjanAI-release.apk
-scripts/deploy-android.sh       # install on the phone over USB
-scripts/install-models.sh --push   # download models on the laptop, verify, copy to the phone
+scripts/create-keystore.sh      # once: your own signing key (back it up)
+scripts/acceptance.sh           # phone connected by USB: build, install, models, test everything, report
 ```
 
 On Windows use the `.ps1` script of the same name in PowerShell.
 
-Then on the phone: Settings > AI models > **Install copied files**. From that point the phone needs
+`acceptance` is the one command that matters: it builds the release app, installs it with the
+production models, runs every feature on the phone itself with aeroplane mode on, tunes the
+language model for the phone, and writes `dist/acceptance/report.md` saying what works, what is
+slow and what to change. See [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md). After it, the phone needs
 neither the laptop nor the internet.
+
+The individual steps are also available on their own: `test`, `build-android`, `deploy-android`,
+`install-models`, `test-device`.
 
 ## Documentation
 
 | Document | For |
 |---|---|
+| [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | The one-command run that installs and tests everything on the phone |
 | [docs/INSTALL.md](docs/INSTALL.md) | Building, installing, getting the models onto the phone, first-run checklist |
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | Using the app day to day |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it is built and why |

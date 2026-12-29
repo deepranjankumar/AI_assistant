@@ -39,6 +39,10 @@ android {
         }
     }
 
+    // Device tests normally run against the debug build. The acceptance run on the phone passes
+    // -PtestBuildType=release so that exactly what ships is what gets tested.
+    testBuildType = (findProperty("testBuildType") as String?) ?: "debug"
+
     signingConfigs {
         if (keystoreProps.getProperty("storeFile") != null) {
             create("release") {
@@ -170,6 +174,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

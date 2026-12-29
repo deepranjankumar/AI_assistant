@@ -83,6 +83,9 @@ class LlamaModel private constructor(
 
     override fun cancel() { handle.get().takeIf { it != 0L }?.let(LlamaNative::nativeAbort) }
 
+    /** Changes the number of processor threads without reloading the model. Call between requests. */
+    fun setThreads(threads: Int) { handle.get().takeIf { it != 0L }?.let { LlamaNative.nativeSetThreads(it, threads.coerceIn(1, 16)) } }
+
     override fun close() { handle.getAndSet(0L).takeIf { it != 0L }?.let(LlamaNative::nativeFree) }
 
     companion object {

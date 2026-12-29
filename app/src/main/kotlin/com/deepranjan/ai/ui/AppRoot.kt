@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -137,7 +138,7 @@ fun AppRoot(vm: AppViewModel, requestedRoute: String?, onRouteConsumed: () -> Un
                     Sections.forEach { s ->
                         NavigationDrawerItem(
                             label = { Text(s.title) }, icon = { Icon(s.icon, null) }, selected = current == s.route,
-                            onClick = { nav.go(s.route); scope.launch { drawer.close() } }, modifier = Modifier.padding(vertical = 2.dp))
+                            onClick = { nav.go(s.route); scope.launch { drawer.close() } }, modifier = Modifier.padding(vertical = 2.dp).testTag("drawer-${s.route}"))
                     }
                     Spacer(Modifier.height(12.dp))
                     Muted("Private and offline. Nothing you save leaves this phone.", Modifier.padding(16.dp))
@@ -151,7 +152,7 @@ fun AppRoot(vm: AppViewModel, requestedRoute: String?, onRouteConsumed: () -> Un
                     TopAppBar(
                         title = { Text(title) },
                         navigationIcon = {
-                            if (isRoot) IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Outlined.Menu, "Menu") }
+                            if (isRoot) IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("menu")) { Icon(Icons.Outlined.Menu, "Menu") }
                             else IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)

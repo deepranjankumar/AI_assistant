@@ -135,8 +135,11 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Picker("Context size", "${s.contextSize} tokens", listOf(2048, 4096, 8192), { "$it tokens" }) { n -> vm.updateSettings { it.copy(contextSize = n) } }
             Picker("Memory use", s.memoryMode.label, MemoryMode.entries.toList(), { it.label }) { m -> vm.updateSettings { it.copy(memoryMode = m) } }
             Picker("Unload model after", "${s.idleUnloadSeconds} s idle", listOf(30, 90, 300, 900), { "$it s idle" }) { n -> vm.updateSettings { it.copy(idleUnloadSeconds = n) } }
-            Muted("More threads are not always faster on a phone and use more battery. Measure before changing.")
-            OutlinedButton(onClick = { vm.runBenchmark() }) { Text("Measure speed on this phone") }
+            Muted("More threads are not always faster on a phone and use more battery. Tuning measures each option on this phone and keeps the best one.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { vm.tune() }) { Text("Tune for this phone") }
+                OutlinedButton(onClick = { vm.runBenchmark() }) { Text("Measure speed") }
+            }
             benchmark?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
         }
 

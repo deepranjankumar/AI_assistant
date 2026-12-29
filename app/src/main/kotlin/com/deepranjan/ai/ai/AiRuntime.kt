@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.PowerManager
 import com.deepranjan.ai.core.llm.LlmEngine
+import com.deepranjan.ai.core.llm.LlmMessage
+import com.deepranjan.ai.core.llm.LlmRequest
 import com.deepranjan.ai.core.llm.LlmUnavailableException
 import com.deepranjan.ai.data.AppSettings
 import com.deepranjan.ai.data.MemoryMode
@@ -128,6 +130,8 @@ class AiRuntime(
                 llmId = id
                 _status.update { it.copy(llmLoaded = id, busy = what) }
             }
+            // Applied on every request, so a change of setting or a warm phone takes effect at once.
+            llm!!.setThreads(threads(s))
             val result = block(llm!!)
             llm?.lastStats?.let { st -> _status.update { it.copy(lastTokensPerSecond = st.tokensPerSecond) } }
             result
@@ -221,10 +225,85 @@ class AiRuntime(
 
     /** Measures generation speed on this device so the user can choose threads and model knowingly. */
     suspend fun benchmark(): String = withLlm("Measuring speed") { engine ->
-        val r = engine.generate(com.deepranjan.ai.core.llm.LlmRequest(
-            listOf(com.deepranjan.ai.core.llm.LlmMessage.user("Write five short sentences about planning a working day.")), maxTokens = 96, temperature = 0.7f))
+        val r = engine.generate(LlmRequest(listOf(LlmMessage.user(BENCH_PROMPT)), maxTokens = 96, temperature = 0.7f))
         val st = llm?.lastStats
         "Generated ${r.generatedTokens} tokens at ${"%.1f".format(r.tokensPerSecond)} tokens/second" +
             (st?.let { "; prompt read at ${"%.0f".format(it.promptTokensPerSecond)} tokens/second" } ?: "")
     }
+
+    /**
+     * Finds the settings that make the language model fastest on this particular phone and saves
+     * them. Phones mix fast and slow cores, so the best thread count cannot be known in advance:
+     * each candidate is measured on the loaded model. When two counts are within 8% of each other
+     * the smaller one wins, because it costs less battery and heat.
+     */
+    suspend fun tune(onProgress: (String) -> Unit = {}): TuneResult {
+        val cores = Runtime.getRuntime().availableProcessors()
+        val candidates = listOf(2, 3, 4, 6, 8).filter { it <= cores }.ifEmpty { listOf(cores.coerceAtLeast(1)) }
+        val speeds = LinkedHashMap<Int, Double>()
+        var promptSpeed = 0.0
+        heavy.withLock {
+            val s = settings.get()
+            val id = activeLlmId(s) ?: throw LlmUnavailableException("No language model is installed. Open Settings > AI models to add one.")
+            checkHeat()
+            _status.update { it.copy(busy = "Tuning for this phone") }
+            try {
+                if (llm == null || llmId != id) {
+                    closeStt(); closeLlm()
+                    val file = models.primaryFile(id) ?: throw LlmUnavailableException("The language model file is missing.")
+                    llm = LlamaModel.load(file, contextSize = s.contextSize, threads = candidates.first(), backendDir = nativeDir, memorySaver = memorySaver(s))
+                    llmId = id
+                    _status.update { it.copy(llmLoaded = id) }
+                }
+                val m = llm!!
+                // One untimed run so the model file is in memory before anything is measured.
+                m.generate(LlmRequest(listOf(LlmMessage.user(BENCH_PROMPT)), maxTokens = 8, temperature = 0f))
+                for (t in candidates) {
+                    onProgress("Measuring with $t threads")
+                    m.setThreads(t)
+                    val r = m.generate(LlmRequest(listOf(LlmMessage.user("$BENCH_PROMPT ($t)")), maxTokens = TUNE_TOKENS, temperature = 0f))
+                    speeds[t] = r.tokensPerSecond
+                    if (t == candidates.first()) promptSpeed = m.lastStats?.promptTokensPerSecond ?: 0.0
+                    val pm = context.getSystemService(PowerManager::class.java)
+                    if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) break      // stop before the phone overheats
+                }
+            } finally {
+                _status.update { it.copy(busy = null) }
+                touch(s)
+            }
+        }
+        val best = speeds.maxByOrNull { it.value } ?: throw IllegalStateException("No measurement could be taken")
+        val chosen = speeds.entries.first { it.value >= best.value * 0.92 }.key           // smallest count within 8% of the best
+        val mi = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+        val saver = mi.lowMemory || mi.availMem < 2L * 1024 * 1024 * 1024               // measured with the model loaded
+        settings.update { it.copy(threads = chosen, memoryMode = if (saver) MemoryMode.SAVER else it.memoryMode) }
+        llm?.setThreads(chosen)
+        return TuneResult(chosen, speeds.getValue(chosen), speeds, promptSpeed, saver, mi.availMem / (1024 * 1024))
+    }
+
+    companion object {
+        private const val BENCH_PROMPT = "Write five short sentences about planning a working day."
+        const val TUNE_TOKENS = 40
+    }
+}
+
+data class TuneResult(
+    val threads: Int,
+    val tokensPerSecond: Double,
+    val byThreads: Map<Int, Double>,
+    val promptTokensPerSecond: Double,
+    val memorySaver: Boolean,
+    val freeMemoryMb: Long
+) {
+    /** A plain-language verdict on how the assistant will feel with this model on this phone. */
+    val verdict: String get() = when {
+        tokensPerSecond >= 8 -> "Fast. Replies should feel prompt."
+        tokensPerSecond >= 4 -> "Usable. Short replies take a few seconds, long reports up to a minute or two."
+        tokensPerSecond >= 2 -> "Slow. Commands work but answers take a while; consider the smaller language model."
+        else -> "Too slow for comfortable use with this model. Install the smaller language model."
+    }
+
+    fun text(): String = "Best setting: $threads threads at ${"%.1f".format(tokensPerSecond)} tokens/second. $verdict\n" +
+        "Measured: " + byThreads.entries.joinToString(", ") { "${it.key} threads ${"%.1f".format(it.value)}" } +
+        (if (memorySaver) "\nFree memory was low with the model loaded (${freeMemoryMb} MB), so memory saver was switched on." else "")
 }
