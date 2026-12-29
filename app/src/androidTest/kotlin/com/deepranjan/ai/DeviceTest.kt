@@ -131,10 +131,18 @@ class DeviceTest {
 
     @Test fun e_assistantAndIsolationSelfTestWorkWithNoNetworkUse() = runBlocking<Unit> {
         graph.settings.update { it.copy(offlineLock = true) }
+        // With no model installed this is understood by rules and must become a reminder. With a model installed
+        // the model decides (its accuracy is judged in the acceptance run); here it only has to produce a record.
+        val hadModel = graph.ai.llmAvailable()
+        val tasksBefore = graph.repo.allTasks().map { it.id }.toSet()
+        val remindersBefore = graph.repo.allReminders().map { it.id }.toSet()
         val r = graph.assistant.handle("Remind me to call the bank at 4 pm tomorrow", viaVoice = false)
-        assertTrue(r.text, r.text.startsWith("I will remind you"))
-        val rem = graph.repo.allReminders().first { it.title.contains("bank", true) }
-        graph.repo.deleteReminder(rem)
+        val newReminders = graph.repo.allReminders().filter { it.id !in remindersBefore }
+        val newTasks = graph.repo.allTasks().filter { it.id !in tasksBefore }
+        if (hadModel) assertTrue(r.text, newReminders.isNotEmpty() || newTasks.isNotEmpty())
+        else { assertTrue(r.text, r.text.startsWith("I will remind you")); assertTrue(newReminders.any { it.title.contains("bank", true) }) }
+        newReminders.forEach { graph.repo.deleteReminder(it) }
+        newTasks.forEach { graph.repo.deleteTask(it) }
         val result = NetworkIsolation.run(graph)
         println("DEVICE-TEST isolation:\n${result.text()}")
         assertTrue(result.text(), result.passed)

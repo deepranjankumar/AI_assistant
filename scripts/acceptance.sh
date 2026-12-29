@@ -6,6 +6,11 @@
 #   scripts/acceptance.sh                 on the phone connected by USB (production build + models)
 #   scripts/acceptance.sh --with-reboot   also restart the phone to check recovery (you unlock it when asked)
 #   scripts/acceptance.sh --emulator      on a running emulator, with tiny stand-in models (checks the run itself)
+#   scripts/acceptance.sh --prebuilt      use the APKs committed in dist/ instead of building (needs only adb)
+#
+# On the phone itself, in Termux, start it with:  bash scripts/phone.sh test
+# There it uses the committed APKs, does not build, and leaves the network alone, because
+# Termux reaches the phone through wireless debugging, which needs Wi-Fi.
 #
 # Options:
 #   --skip-laptop    do not run the laptop test suites first
@@ -21,7 +26,7 @@
 # Exit code 0 = everything works (possibly with things slower than target), 1 = something does not work.
 source "$(dirname "$0")/common.sh"
 
-PROFILE="phone"; LAPTOP=1; MODELS=1; BUILD=1; REBOOT=0; AIRPLANE=1
+PROFILE="phone"; LAPTOP=1; MODELS=1; BUILD=1; REBOOT=0; AIRPLANE=1; PREBUILT=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --emulator) PROFILE="emulator" ;;
@@ -30,12 +35,20 @@ while [ $# -gt 0 ]; do
         --skip-build) BUILD=0 ;;
         --with-reboot) REBOOT=1 ;;
         --keep-network) AIRPLANE=0 ;;
+        --prebuilt) PREBUILT=1 ;;
         *) die "Unknown option $1" ;;
     esac
     shift
 done
 
-need_jdk; find_sdk; adb_one
+if on_phone; then
+    [ "$REBOOT" = "0" ] || die "--with-reboot cannot run from Termux: the restart would end this script and the connection. Use a computer for that check."
+    PREBUILT=1; AIRPLANE=0
+    command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true     # keep Termux running while the app is in front
+fi
+if [ "$PREBUILT" = "1" ]; then LAPTOP=0; BUILD=0; fi
+if [ "$LAPTOP" = "1" ] || [ "$BUILD" = "1" ]; then need_jdk; fi
+need_adb; adb_one
 TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
 OUT="$ROOT/dist/acceptance"; rm -rf "$OUT"; mkdir -p "$OUT"
@@ -53,7 +66,8 @@ show_new() {
 instrument() {
     local what="$1"; shift
     local extra=()
-    while [ $# -gt 1 ]; do extra+=(-e "$1" "$2"); shift 2; done
+    # Values travel through the device's shell: quote them, or a ";" or "(" in a sentence ends the command.
+    while [ $# -gt 1 ]; do extra+=(-e "$1" "'${2//\'/}'"); shift 2; done
     local out
     out=$(adb shell am instrument -w -r -e profile "$PROFILE" -e class "$APP_ID.$what" "${extra[@]}" "$RUNNER" 2>&1) || true
     echo "$out" >> "$LOG"
@@ -77,11 +91,16 @@ fi
 if [ "$PROFILE" = "phone" ]; then BT="release"; BTC="Release"; else BT="debug"; BTC="Debug"; fi
 APK="app/build/outputs/apk/$BT/app-$BT.apk"
 TEST_APK="app/build/outputs/apk/androidTest/$BT/app-$BT-androidTest.apk"
+if [ "$PREBUILT" = "1" ]; then
+    APK="${APK_FILE:-dist/DeepranjanAI-release.apk}"; TEST_APK="${TEST_APK_FILE:-dist/DeepranjanAI-acceptance-tests.apk}"
+    [ -f "$APK" ] && [ -f "$TEST_APK" ] || die "$APK or $TEST_APK is missing. They are built by scripts/build-android.sh and committed; run 'git pull'."
+fi
 if [ "$BUILD" = "1" ]; then
     step "Build: $BT app and its device tests"
     ./gradlew -q ":app:assemble$BTC" ":app:assemble${BTC}AndroidTest" "-PtestBuildType=$BT" >> "$LOG" 2>&1 || die "Build failed (see $LOG)"
 fi
 [ -f "$APK" ] && [ -f "$TEST_APK" ] || die "APKs not found. Run without --skip-build."
+echo "App: $APK ($(( $(wc -c < "$APK") / 1000000 )) MB, SHA-256 $(sha256_of "$APK" | cut -c1-16)...)" | tee -a "$LOG"
 
 # ---------------------------------------------------------------------------- 3. install
 step "Device: $(adb shell getprop ro.product.manufacturer | tr -d '\r') $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'), $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
@@ -107,13 +126,15 @@ push_into() { # $1 = folder under the app's files, rest = local files
 }
 if [ "$MODELS" = "1" ]; then
     if [ "$PROFILE" = "phone" ]; then
-        step "Models: download on this computer, verify, copy to the phone (about 3.7 GB the first time)"
-        "$ROOT/scripts/install-models.sh" --push 2>&1 | grep -E "^(ok|download|verified|push|Copied)" || die "Model installation failed."
+        step "Models: download, verify, hand to the app (about 3.7 GB the first time)"
+        bash "$ROOT/scripts/install-models.sh" --push 2>&1 | grep -E "^(ok|download|verified|push|Copied|ERROR)" || die "Model installation failed."
     else
         step "Models: tiny stand-ins for the emulator"
         EMU="${EMU_MODELS:-$ROOT/models/emulator}"
         [ -f "$EMU/test-llm.gguf" ] && [ -f "$EMU/test-stt.bin" ] || die "Put a small GGUF chat model as test-llm.gguf and a small whisper model as test-stt.bin in $EMU (or set EMU_MODELS)."
         push_into import "$EMU/test-llm.gguf" "$EMU/test-stt.bin" || die "Could not copy the stand-in models."
+        # The wake-word model is small enough to use as it is: the stand-in speech model is that very file.
+        adb shell "cp $BASE/import/test-stt.bin $BASE/import/ggml-tiny-q8_0.bin" >> "$LOG" 2>&1 || true
     fi
 fi
 step "Fixtures: speech samples"
@@ -122,7 +143,7 @@ push_into fixtures "$ROOT"/tools/fixtures/*.wav || die "Could not copy the speec
 # ---------------------------------------------------------------------------- 5. offline
 restore_network() { [ -n "${AIRPLANE_WAS:-}" ] && [ "$AIRPLANE_WAS" != "enabled" ] && adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true; }
 if [ "$AIRPLANE" = "1" ] && [ "$PROFILE" = "phone" ]; then
-    AIRPLANE_WAS=$(adb shell cmd connectivity airplane-mode 2>/dev/null | tr -d '\r')
+    AIRPLANE_WAS=$(adb shell cmd connectivity airplane-mode 2>/dev/null | tr -d '\r' || true)
     step "Aeroplane mode on for the run (it was: ${AIRPLANE_WAS:-unknown})"
     adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || echo "Could not switch aeroplane mode on from here; switch it on by hand for a strict offline run."
     trap restore_network EXIT
@@ -142,7 +163,7 @@ step "Start-up time"
 TOTAL=0; N=0
 for i in 1 2 3; do
     adb shell am force-stop "$APP_ID" >/dev/null 2>&1; sleep 2
-    T=$(adb shell am start -W -n "$APP_ID/.MainActivity" 2>/dev/null | tr -d '\r' | awk '/TotalTime/{print $2}')
+    T=$(adb shell am start -W -n "$APP_ID/.MainActivity" 2>/dev/null | tr -d '\r' | awk '/TotalTime/{print $2}' || true)
     [ -n "$T" ] && TOTAL=$((TOTAL + T)) && N=$((N + 1))
 done
 if [ "$N" -gt 0 ]; then
@@ -165,11 +186,21 @@ instrument "RecoverySteps#verify" label doze || FAILED=1
 
 step "Recovery: the app's process is killed before the reminder is due (about 2.5 minutes)"
 arm_and_start 100
-adb shell am kill "$APP_ID" >/dev/null 2>&1 || true
-sleep 3
-echo "process after kill: $(adb shell pidof "$APP_ID" | tr -d '\r' | sed 's/^$/not running/')"
+# "pidof" reports failure when there is no such process, which is the outcome wanted here: never let that stop the script.
+app_pid() { adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' || true; }
+PID_BEFORE=$(app_pid)
+# "am kill" only removes a process Android already considers in the background; give it a moment, then
+# fall back to "am stop-app", which ends the process the way the system does when it needs memory
+# (unlike a force-stop, the app's alarms are kept).
+for _ in 1 2 3 4 5; do adb shell am kill "$APP_ID" >/dev/null 2>&1 || true; sleep 2; if [ -z "$(app_pid)" ]; then break; fi; done
+if [ -n "$(app_pid)" ]; then adb shell am stop-app "$APP_ID" >/dev/null 2>&1 || true; sleep 2; fi
+PID_AFTER=$(app_pid)
+if [ -z "$PID_AFTER" ]; then echo "process $PID_BEFORE was killed"; KILLED=1
+elif [ "$PID_AFTER" != "$PID_BEFORE" ]; then echo "process $PID_BEFORE was killed (Android has already started a new one, $PID_AFTER)"; KILLED=1
+else echo "the process could not be killed from here (still $PID_AFTER)"; KILLED=0; fi
 sleep 130
 instrument "RecoverySteps#verify" label kill || FAILED=1
+[ "$KILLED" = "1" ] || note "kill-note" "Process kill" "info" "The app's process could not be killed from outside on this device, so the check above only shows that the reminder was delivered with the app in the background."
 
 if [ "$REBOOT" = "1" ]; then
     step "Recovery: restart of the phone (about 6 minutes)"
@@ -200,6 +231,10 @@ restore_network; trap - EXIT
 if [ -f "$OUT/report.md" ]; then
     echo; cat "$OUT/report.md"; echo
     echo "Saved: $OUT/report.md, report.json, screens/"
+    if on_phone && [ -d "$HOME/storage/downloads" ]; then
+        rm -rf "$HOME/storage/downloads/DeepranjanAI-report"; cp -r "$OUT" "$HOME/storage/downloads/DeepranjanAI-report" 2>/dev/null \
+            && echo "Also in the phone's Downloads folder: DeepranjanAI-report"
+    fi
     grep -q "| FAIL |" "$OUT/report.md" && FAILED=1
 else
     echo "No report was produced; see $LOG"; FAILED=1

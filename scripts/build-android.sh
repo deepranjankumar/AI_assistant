@@ -13,14 +13,20 @@ find_sdk
 
 VARIANT="${1:-release}"
 case "$VARIANT" in
-    release) ./gradlew :app:assembleRelease; APK="app/build/outputs/apk/release/app-release.apk" ;;
+    # The release build also produces its on-device tests, signed with the same key, so that the
+    # phone can check itself from a clone (scripts/phone.sh test) without building anything.
+    release) ./gradlew :app:assembleRelease :app:assembleReleaseAndroidTest -PtestBuildType=release
+             APK="app/build/outputs/apk/release/app-release.apk"
+             TESTS="app/build/outputs/apk/androidTest/release/app-release-androidTest.apk" ;;
     debug)   ./gradlew :app:assembleDebug;   APK="app/build/outputs/apk/debug/app-debug.apk" ;;
     *) die "Unknown variant '$VARIANT'. Use 'release' or 'debug'." ;;
 esac
 [ -f "$APK" ] || die "Build finished but $APK was not produced."
 mkdir -p dist
 cp "$APK" "dist/DeepranjanAI-$VARIANT.apk"
+if [ -n "${TESTS:-}" ] && [ -f "$TESTS" ]; then cp "$TESTS" dist/DeepranjanAI-acceptance-tests.apk; echo "Tests: dist/DeepranjanAI-acceptance-tests.apk"; fi
 echo
 echo "APK: dist/DeepranjanAI-$VARIANT.apk ($(du -h "dist/DeepranjanAI-$VARIANT.apk" | cut -f1))"
 echo "SHA-256: $(sha256_of "dist/DeepranjanAI-$VARIANT.apk")"
+[ "$VARIANT" = "release" ] && echo "For the phone: commit dist/DeepranjanAI-release.apk and dist/DeepranjanAI-acceptance-tests.apk, push, then on the phone: bash scripts/phone.sh update"
 [ -f keystore.properties ] || echo "Note: signed with the debug key (no keystore.properties). See scripts/create-keystore.sh."

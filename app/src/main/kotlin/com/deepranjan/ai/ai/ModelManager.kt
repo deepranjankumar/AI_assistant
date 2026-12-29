@@ -3,6 +3,7 @@ package com.deepranjan.ai.ai
 import android.content.Context
 import android.net.Uri
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -224,6 +225,36 @@ class ModelManager(private val context: Context) {
         File(dir, f.name + ".ok").writeText(f.sha256)
         if (spec.files.all { File(dir, it.name + ".ok").isFile }) marker(spec).writeText(spec.files.joinToString("\n") { "${it.name} ${it.sha256}" })
         return "${f.name}: verified and installed"
+    }
+
+    /**
+     * Installs every catalog file found in a folder the user picked (for example
+     * Download/DeepranjanAI, where scripts/phone.sh puts the models it downloaded and verified in
+     * Termux). Each file is verified against the catalog checksum again before use; files with
+     * other names are left alone. Nothing in the folder is changed or deleted.
+     */
+    suspend fun importFromFolder(tree: Uri): List<String> = withContext(Dispatchers.IO) {
+        val results = ArrayList<String>()
+        val children = runCatching {
+            val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val found = ArrayList<Pair<String, Uri>>()
+            context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                while (c.moveToNext()) found += (c.getString(1) ?: "") to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+            }
+            found
+        }.getOrElse { return@withContext listOf("Could not read that folder: ${it.message}") }
+        var skipped = 0
+        for ((name, doc) in children.sortedBy { it.first }) {
+            val known = ModelCatalog.byFileName(name)
+            if (known == null) { skipped++; continue }
+            if (File(dir(known.first), known.second.name + ".ok").isFile) { results += "$name: already installed"; continue }
+            results += runCatching {
+                context.contentResolver.openInputStream(doc)?.use { installKnown(known.first, known.second, it) } ?: "$name: could not be opened"
+            }.getOrElse { "$name: ${it.message}" }
+        }
+        refresh()
+        if (results.isEmpty()) results += "No model files found in that folder" + if (skipped > 0) " ($skipped other file(s) ignored)" else ""
+        results
     }
 
     /** Imports a file picked by the user. Catalog files are verified; anything else is stored as a custom model. */

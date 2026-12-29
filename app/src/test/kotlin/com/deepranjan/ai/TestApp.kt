@@ -18,6 +18,8 @@ class TestApp : App() {
         WorkManagerTestInitHelper.initializeTestWorkManager(this, Configuration.Builder().setExecutor(SynchronousExecutor()).build())
         shadowOf(this).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         super.onCreate()
+        // Background work in tests goes by the fixed test time, never by the day the tests happen to run.
+        graph.clock = { NOW }
     }
 }
 

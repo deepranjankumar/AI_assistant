@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Makes the app selectable as the phone's digital assistant. The assistant gesture then opens AssistActivity. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.deepranjan.ai.assist.DeepSessionService"
+    android:recognitionService="com.deepranjan.ai.assist.DeepRecognitionService"
+    android:settingsActivity="com.deepranjan.ai.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"
+    android:supportsLocalInteraction="false" />

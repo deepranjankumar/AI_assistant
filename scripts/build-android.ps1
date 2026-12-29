@@ -9,12 +9,20 @@ Need-Jdk
 Find-Sdk
 if (-not (Test-Path "third_party\llama.cpp\CMakeLists.txt")) { Fail "Native sources are missing. Run scripts\setup-dev.ps1 first." }
 
-if ($Variant -eq "release") { Gradle ":app:assembleRelease"; $apk = "app\build\outputs\apk\release\app-release.apk" }
+# The release build also produces its on-device tests, signed with the same key, so that the phone
+# can check itself from a clone (scripts/phone.sh test) without building anything.
+$tests = $null
+if ($Variant -eq "release") {
+    Gradle ":app:assembleRelease" ":app:assembleReleaseAndroidTest" "-PtestBuildType=release"
+    $apk = "app\build\outputs\apk\release\app-release.apk"
+    $tests = "app\build\outputs\apk\androidTest\release\app-release-androidTest.apk"
+}
 else { Gradle ":app:assembleDebug"; $apk = "app\build\outputs\apk\debug\app-debug.apk" }
 if (-not (Test-Path $apk)) { Fail "Build finished but $apk was not produced." }
 New-Item -ItemType Directory -Force dist | Out-Null
 $out = "dist\DeepranjanAI-$Variant.apk"
 Copy-Item $apk $out -Force
+if ($tests -and (Test-Path $tests)) { Copy-Item $tests "dist\DeepranjanAI-acceptance-tests.apk" -Force; Write-Host "Tests: dist\DeepranjanAI-acceptance-tests.apk" }
 Write-Host ""
 Write-Host ("APK: {0} ({1:N0} MB)" -f $out, ((Get-Item $out).Length / 1MB))
 Write-Host "SHA-256: $(Sha256-Of $out)"

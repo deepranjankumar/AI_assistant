@@ -32,13 +32,13 @@ class WhisperModel private constructor(
      */
     suspend fun transcribe(
         pcm: FloatArray, language: String = "auto", threads: Int = LlamaModel.defaultThreads(), shortAudio: Boolean = false,
-        vadModel: File? = null, prompt: String = "", beamSize: Int = 1, onProgress: ((Int) -> Unit)? = null
+        vadModel: File? = null, prompt: String = "", beamSize: Int = 1, maxTokens: Int = 0, onProgress: ((Int) -> Unit)? = null
     ): Transcription = withContext(dispatcher) {
         val h = handle.get().also { check(it != 0L) { "Speech model has been unloaded" } }
         val cb = onProgress?.let { f -> WhisperNative.ProgressCallback { f(it) } }
         val raw = WhisperNative.nativeTranscribe(
             h, pcm, language.toByteArray(Charsets.UTF_8), threads, prompt.toByteArray(Charsets.UTF_8),
-            (vadModel?.takeIf { it.isFile }?.absolutePath ?: "").toByteArray(Charsets.UTF_8), shortAudio, beamSize.coerceIn(1, 8), cb
+            (vadModel?.takeIf { it.isFile }?.absolutePath ?: "").toByteArray(Charsets.UTF_8), shortAudio, beamSize.coerceIn(1, 8), maxTokens.coerceAtLeast(0), cb
         ) ?: ByteArray(0)
         parse(String(raw, Charsets.UTF_8))
     }

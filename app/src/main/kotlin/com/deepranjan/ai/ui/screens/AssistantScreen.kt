@@ -1,5 +1,6 @@
 package com.deepranjan.ai.ui.screens
 
+import androidx.compose.ui.platform.testTag
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +76,8 @@ fun AssistantScreen(vm: AppViewModel, nav: NavHostController) {
     }
     val hasLlm = states.any { (id, s) -> id.startsWith("llm-") && s is com.deepranjan.ai.ai.InstallState.Installed } || vm.customModels.collectAsState().value.any { it.kind == com.deepranjan.ai.ai.ModelKind.LLM }
 
+    LaunchedEffect(Unit) { vm.warmUpAssistant() }
+    val awaiting by vm.awaitingAnswer.collectAsState()
     LaunchedEffect(chat.size, partial) { if (chat.isNotEmpty()) list.animateScrollToItem(chat.size - 1 + if (partial.isNotEmpty() || busy) 1 else 0) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -99,6 +102,13 @@ fun AssistantScreen(vm: AppViewModel, nav: NavHostController) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Muted("Listening… speak now. It stops when you pause.")
                 LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Accent)
+            }
+        }
+        if (awaiting && !busy && !listening) {
+            // The assistant asked something ("Send it?"). Nothing happens until one of these, or a spoken or typed answer.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.Button(onClick = { vm.send("yes") }, modifier = Modifier.testTag("answer-yes")) { Text("Yes, go ahead") }
+                androidx.compose.material3.OutlinedButton(onClick = { vm.send("no") }, modifier = Modifier.testTag("answer-no")) { Text("No, cancel") }
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

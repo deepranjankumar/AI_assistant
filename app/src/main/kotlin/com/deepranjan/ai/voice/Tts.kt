@@ -96,11 +96,14 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
         val tts = systemEngine()
         val voice = tts?.let { offlineHindiVoice(it) }
         val bundledId = bundledVoiceId(s.ttsVoiceId)
-        when (route(s.ttsEngine, voice != null, bundledId != null)) {
-            Route.SYSTEM -> speakSystem(tts!!, voice!!, textHi)
-            Route.BUNDLED -> speakBundled(bundledId!!, textHi)
-            Route.NONE -> false
-        }
+        MicArbiter.speaking = true          // the wake-word listener must not listen to the assistant's own voice
+        try {
+            when (route(s.ttsEngine, voice != null, bundledId != null)) {
+                Route.SYSTEM -> speakSystem(tts!!, voice!!, textHi)
+                Route.BUNDLED -> speakBundled(bundledId!!, textHi)
+                Route.NONE -> false
+            }
+        } finally { MicArbiter.speaking = false }
     }
 
     private suspend fun speakSystem(tts: TextToSpeech, voice: android.speech.tts.Voice, text: String): Boolean {

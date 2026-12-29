@@ -93,7 +93,7 @@ fun ProjectsScreen(vm: AppViewModel) {
             item { Spacer(Modifier.height(88.dp)) }
         }
         ExtendedFloatingActionButton(onClick = { editing = Project(name = "", createdAt = LocalDateTime.now()) }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Project") })
+            icon = { Icon(Icons.Outlined.Add, "Add a project") }, text = { Text("Project") })
     }
     editing?.let { p ->
         var name by remember(p) { mutableStateOf(p.name) }
@@ -148,7 +148,7 @@ fun GoalsScreen(vm: AppViewModel) {
             item { Spacer(Modifier.height(88.dp)) }
         }
         ExtendedFloatingActionButton(onClick = { editing = Goal(title = "", createdAt = LocalDateTime.now()) }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Goal") })
+            icon = { Icon(Icons.Outlined.Add, "Add a goal") }, text = { Text("Goal") })
     }
     editing?.let { g ->
         var title by remember(g) { mutableStateOf(g.title) }

@@ -42,6 +42,10 @@ It ends with a report that says **READY**, **WORKS with some things slower than 
 | Hindi voice | Which voice is in use; speaks one test sentence aloud | an offline Hindi voice exists and speaks |
 | Alarms | Sets the briefing time and a reminder about a minute ahead and waits for the system alarm to deliver both | within 20 s |
 | Screens | Opens all ten sections and the model manager from the menu and takes a screenshot of each | all open |
+| Assistant button | Makes the app the phone's digital assistant for a moment, sends the assistant key, and checks that the listening sheet opens; then puts the previous assistant back | opens; 1.5 s or less |
+| Calling by name | Looks up a contact by its spoken name through the phone's contacts and checks the right number comes out. **Nothing is dialled** | right number |
+| Messages | Posts a stand-in chat notification, has it read, drafts a reply, checks that nothing is sent before "yes" and exactly the draft is sent after it | sent only after yes; draft in 20 s or less |
+| "Hey Deep" (only if the optional wake-word model is installed) | Plays a recorded "Hey Deep, call papa" and other speech to the listener's own code; starts and stops the listening service | noticed, no false wake-up; 0.7 s or less per check |
 | Offline | The in-app isolation test with the language model running: bytes sent and received must be zero | 0 and 0 |
 | Memory | App memory with the model loaded, and after release | released; under 5.5 GB loaded |
 | Encryption and storage | Keystore encryption, encrypted database file, backup opens only with its password | all pass |
@@ -58,6 +62,10 @@ setting to change. A check that does not work is **FAIL**.
 - Switches aeroplane mode on for the run and restores it.
 - Speaks one Hindi sentence and records five seconds of sound, which it deletes.
 - Creates a few test records (tasks, a meeting, reminders, a memory) and removes them again.
+- Allows the app to read contacts (needed for calling by name; you can take it back in Android's settings). It reads them only to look one name up, and **never places a call**.
+- Switches notification access on for the message check and off again, unless you had already switched it on.
+- Makes the app the digital assistant for a few seconds and puts your previous assistant back. Choosing it permanently is left to you.
+- Beeps and listens for a few seconds when the assistant sheet and the listening service are tried.
 - Leaves the language model **tuned for the phone** (thread count, and memory saver if needed).
 - With `--with-reboot`: restarts the phone once and asks you to unlock it.
 
@@ -70,6 +78,7 @@ setting to change. A check that does not work is **FAIL**.
 | `--skip-laptop` (`-SkipLaptop`) | Skip the laptop unit tests |
 | `--skip-build` (`-SkipBuild`) | Use the APKs already built |
 | `--keep-network` (`-KeepNetwork`) | Do not switch aeroplane mode on |
+| `--prebuilt` (`-Prebuilt`) | Use the two APKs committed in `dist/` instead of building. Needs only adb, no JDK or Android SDK |
 | `--emulator` (`-Emulator`) | Run against an emulator with tiny stand-in models. This checks that the run itself works; it cannot judge speed, and a tiny model cannot understand commands |
 
 More than one device connected: set `ANDROID_SERIAL` to the phone's serial from `adb devices`.

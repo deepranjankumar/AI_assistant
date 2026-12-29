@@ -31,7 +31,10 @@ class CommandRecorder(private val context: Context) {
     fun stop() { stopRequested = true }
 
     @SuppressLint("MissingPermission")
-    suspend fun record(maxSeconds: Int = 30, silenceSeconds: Float = 1.6f): FloatArray = withContext(Dispatchers.IO) {
+    suspend fun record(maxSeconds: Int = 30, silenceSeconds: Float = 1.6f): FloatArray = MicArbiter.foreground { capture(maxSeconds, silenceSeconds) }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun capture(maxSeconds: Int, silenceSeconds: Float): FloatArray = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw MicrophonePermissionMissing()
         stopRequested = false
         val min = AudioRecord.getMinBufferSize(Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)

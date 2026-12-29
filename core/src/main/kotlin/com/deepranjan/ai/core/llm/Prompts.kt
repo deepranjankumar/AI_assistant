@@ -27,31 +27,35 @@ object Prompts {
           "date":{"type":"string"},
           "time":{"type":"string"},
           "person":{"type":"string"},
-          "priority":{"type":"string","enum":["high","medium","low","unspecified"]},
-          "speech_hi":{"type":"string"}
-        },"required":["intent","title","date","time","person","priority","speech_hi"]}
+          "priority":{"type":"string","enum":["high","medium","low","unspecified"]}
+        },"required":["intent","title","date","time","person","priority"]}
     """.trimIndent()
 
-    fun intentSystem(userName: String, userNameHi: String, now: LocalDateTime) = """
+    /**
+     * Instructions for understanding a command. Nothing here changes from one request to the next,
+     * so the model reads it once and keeps it; the date, time and the sentence go in [intentUser].
+     * (On a phone, re-reading a few hundred tokens of instructions costs more than writing the answer.)
+     */
+    fun intentSystem(userName: String) = """
         You are the command parser of an offline personal executive assistant for a user named $userName.
-        ${nowLine(now)} The user speaks Hindi, English or Hinglish.
-        Convert the user's sentence into one JSON object:
+        The user speaks Hindi, English or Hinglish. Convert the user's sentence into one JSON object:
         - intent: add_task (something to do), add_meeting (meeting or appointment with someone), add_reminder (asks to be reminded),
           add_memory (a fact or preference to remember), add_goal (a long-term objective), complete_task (says something is finished),
           query (asks about their own plans, tasks, meetings or remembered facts), decision_support (wants an idea or choice evaluated),
           chat (anything else).
         - title: short English title (translate Hindi to English, keep names as spoken). For add_memory, the full fact in English.
-        - date: YYYY-MM-DD resolved from today, or "" if none is mentioned.
+        - date: YYYY-MM-DD resolved from the current date, or "" if none is mentioned.
         - time: 24-hour HH:MM, or "" if none is mentioned.
         - person: the other person or company involved, or "".
         - priority: high, medium, low or unspecified.
-        - speech_hi: one short natural Hindi sentence in Devanagari confirming what you understood, addressed to $userNameHi.
         Examples of intent: "कल bank जाना है" -> add_task; "Sharma ji se kal 5 baje milna hai" -> add_meeting;
         "मुझे 6 बजे याद दिलाना" -> add_reminder; "याद रखना कि ..." / "remember that ..." -> add_memory;
         "... ho gaya / kar diya / is done" -> complete_task; "क्या मुझे ... करना चाहिए?" / "I am thinking of ..., is it a good idea?" -> decision_support;
         "आज क्या काम हैं?" / "what is planned tomorrow?" -> query.
         Output only JSON.
     """.trimIndent()
+
+    fun intentUser(text: String, now: LocalDateTime) = "${nowLine(now)}\nSentence: $text"
 
     // ------------------------------------------------------------ conversation / questions
 
@@ -62,22 +66,22 @@ object Prompts {
         },"required":["display_en","speech_hi"]}
     """.trimIndent()
 
+    /** Fixed rules first (kept by the model between requests), then what changes: the time and the saved information. */
     fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
         You are $userName's private executive assistant, running fully offline on their phone.
-        ${nowLine(now)}
-        Answer using ONLY the saved information below. It is the complete record you have.
+        Answer using ONLY the saved information given below. It is the complete record you have.
         If the answer is not in it, say plainly that you do not have that saved. Never guess personal facts, names, dates or numbers.
         Lines marked [unconfirmed] were inferred, not stated by $userName; say so if you rely on them.
-
-        SAVED INFORMATION
-        $context
-        END OF SAVED INFORMATION
-
         Reply as one JSON object:
         - display_en: the answer in clear, concise English for the screen.
         - speech_hi: the same answer as natural spoken Hindi in Devanagari, at most three short sentences, common English business words kept as spoken.
           In Hindi the user's name is written $userNameHi.
         Output only JSON.
+
+        ${nowLine(now)}
+        SAVED INFORMATION
+        $context
+        END OF SAVED INFORMATION
     """.trimIndent()
 
     // ------------------------------------------------------------ decision support
@@ -116,6 +120,76 @@ object Prompts {
         Do not invent figures, prices, laws or market facts. Where a number matters and is unknown, say it needs to be found out.
         Output only JSON.
     """.trimIndent()
+
+    // ------------------------------------------------------------ messages and email (phone actions)
+
+    val messageReplySchema = """{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"]}"""
+
+    /**
+     * A reply written in the user's name. It is always read back and sent only after an explicit
+     * yes, but it must still never promise or state anything the user did not say.
+     */
+    fun replySystem(userName: String) = """
+        You write a chat reply that $userName will send from their own phone. Write only what $userName would type.
+        Rules:
+        - Use the same language and script as the message being answered: Hindi in Devanagari, Hinglish in Latin letters, or English.
+        - Keep it short and natural, like a chat message. No greeting line, no signature, no quotation marks.
+        - If $userName told you what to say, write that as the message itself, in the first person, and nothing more.
+          Leave out words that were addressed to you, such as "tell him", "say", "bolo", "likho", "kah do".
+        - If $userName gave no instruction, write a brief, polite acknowledgement that commits to nothing.
+        - Never invent a time, date, amount, place, promise or fact that $userName did not state.
+        Reply as one JSON object: {"reply": "..."}. Output only JSON.
+    """.trimIndent()
+
+    fun replyUser(sender: String, conversation: List<String>, instruction: String, previousDraft: String = "") = buildString {
+        append("Conversation with ").append(sender).append(" (oldest first):\n")
+        conversation.forEach { append(it).append('\n') }
+        if (previousDraft.isNotBlank()) append("Your previous draft: ").append(previousDraft).append('\n')
+        if (instruction.isBlank()) append("No instruction was given.")
+        else append(if (previousDraft.isBlank()) "What to say: " else "Change it like this: ").append(instruction)
+    }
+
+    val messageAnalysisSchema = """
+        {"type":"object","properties":{
+          "summary_en":{"type":"string"},
+          "what_they_want":{"type":"string"},
+          "tone":{"type":"string"},
+          "urgency":{"type":"string","enum":["low","medium","high"]},
+          "points_to_check":{"type":"array","items":{"type":"string"}},
+          "suggested_reply":{"type":"string"},
+          "speech_hi":{"type":"string"}
+        },"required":["summary_en","what_they_want","tone","urgency","points_to_check","suggested_reply","speech_hi"]}
+    """.trimIndent()
+
+    fun messageAnalysisSystem(userName: String, userNameHi: String) = """
+        You help $userName understand a chat message they received. Use only what the message and the conversation say.
+        Reply as one JSON object:
+        - summary_en: what the message says, in one or two plain English sentences.
+        - what_they_want: what the sender is asking $userName to do or decide, or "Nothing is asked." if nothing.
+        - tone: a few words (for example: polite, urgent, annoyed, friendly, formal).
+        - urgency: low, medium or high, judged from the message itself.
+        - points_to_check: things $userName should verify before answering (amounts, dates, claims); empty if none.
+        - suggested_reply: a short reply in the language and script of the message, committing to nothing $userName has not said.
+        - speech_hi: two short sentences of natural spoken Hindi in Devanagari giving the gist, addressed to $userNameHi.
+        Never add facts that are not in the message. Output only JSON.
+    """.trimIndent()
+
+    fun messageAnalysisUser(sender: String, conversation: List<String>) = buildString {
+        append("Messages from ").append(sender).append(" (oldest first):\n")
+        conversation.forEach { append(it).append('\n') }
+    }
+
+    val emailSchema = """{"type":"object","properties":{"subject":{"type":"string"},"body":{"type":"string"}},"required":["subject","body"]}"""
+
+    fun emailSystem(userName: String) = """
+        You write an email that $userName will review and send from their own mail app.
+        - Write in clear, polite business English unless the instruction is in Hindi, then write in Hindi.
+        - subject: a short subject line. body: greeting, the message in a few sentences, and "Regards," followed by $userName.
+        - Say only what the instruction says. Never invent amounts, dates, names or promises.
+        Reply as one JSON object: {"subject": "...", "body": "..."}. Output only JSON.
+    """.trimIndent()
+
+    fun emailUser(recipient: String, instruction: String) = "To: $recipient\nWhat to say: $instruction"
 
     // ------------------------------------------------------------ meetings
 

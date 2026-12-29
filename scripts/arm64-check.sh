@@ -37,5 +37,10 @@ if [ ! -x "$HOST/bin/llama-completion" ]; then
     cmake -S third_party/llama.cpp -B "$HOST" "${GEN[@]}" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF >/dev/null
     cmake --build "$HOST" -j "$JOBS" --target llama-completion llama-embedding >/dev/null
 fi
-python3 tools/arm64-check/run_arm64_checks.py --qemu "$QEMU" --arm "$ARM" --host-llama "$HOST/bin" --models "$(cd "$MODELS" && pwd)" \
-    --out tools/arm64-check/results --threads "$JOBS"
+HOSTW="$ROOT/build/host-tools-whisper"
+if [ ! -x "$HOSTW/bin/whisper-cli" ]; then
+    cmake -S third_party/whisper.cpp -B "$HOSTW" "${GEN[@]}" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF >/dev/null
+    cmake --build "$HOSTW" -j "$JOBS" --target whisper-cli >/dev/null
+fi
+python3 tools/arm64-check/run_arm64_checks.py --qemu "$QEMU" --arm "$ARM" --host-llama "$HOST/bin" --host-whisper "$HOSTW/bin/whisper-cli" \
+    --models "$(cd "$MODELS" && pwd)" --out tools/arm64-check/results --threads "$JOBS"

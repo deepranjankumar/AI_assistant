@@ -13,6 +13,13 @@ There is no account, no cloud service and no paid API.
   and get an English report with decisions, action items, owners, deadlines and risks.
 - **Evening review**: five questions, a daily performance report, and tomorrow's plan.
 - **Memory, projects, goals, tasks, reports**: stored in an encrypted database on the phone.
+- **Works like the phone's assistant**: choose it as the digital assistant app and the assistant
+  gesture (usually press and hold the power button) opens it listening. The microphone is on only
+  for those seconds.
+- **Phone actions**, when you switch them on: "call papa"; "read my last message"; "reply him that
+  I will come at five", which is read back and sent only after you say yes; "analyse my last
+  message"; "mail Verma ji that the quotation comes on Friday", opened filled in for you to send.
+  The app itself still sends nothing over the internet.
 
 Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 17. Minimum Android 12.
 
@@ -20,23 +27,44 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 
 | What | State |
 |---|---|
-| Planning, review, reports, parsing, memory search, encryption logic | Built. 63 automated tests pass on a laptop. |
-| Android layer: database, alarms, restart recovery, assistant, model management | Built. 18 automated tests pass on a laptop against a simulated Android framework. |
-| Real AI models through the app's own native code | Built. 12 tests with the real models pass on a laptop (x86-64). |
-| Release APK (arm64) | Builds and is signed. |
-| On an Android 17 emulator (x86-64, software-emulated) | 9 on-device tests pass: keystore encryption, encrypted database file, native AI libraries, alarms, isolation self-test, backup, app start, language model and speech recognition inside the app. |
-| **On the actual phone** | **Not tested.** No physical device was available during development. See the first-run checklist in [docs/INSTALL.md](docs/INSTALL.md). |
+| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching logic | Built. 77 automated tests pass on a laptop. |
+| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules | Built. 36 automated tests pass on a laptop against a simulated Android framework. |
+| Real AI models through the app's own native code | Built. 15 tests with the real models pass on a laptop (x86-64). |
+| The same models as ARM code for the phone's processor type | 6 of 6 checks pass under ARM CPU emulation on a laptop. |
+| Release APK (arm64) and its on-phone tests | Built, signed, committed in `dist/`. |
+| On an Android 17 emulator (x86-64, software-emulated) | The whole acceptance run passes there, started the way Termux starts it on the phone: install, models, every feature check including the assistant sheet, a dry-run call, a message reply sent only after "yes", the wake-word listener, encryption, alarms, deep idle, process kill, crash scan; exit code 0. Speed is not judged there. |
+| **On the actual phone** | **Not tested.** No physical device was available during development. `bash scripts/phone.sh test` on the phone is the test. |
 
 [docs/TESTING.md](docs/TESTING.md) lists exactly what was run where, and what remains unverified.
 
 ## Quick start
+
+The app is built on a development computer, kept in GitHub together with the finished APK, and
+reaches the phone by cloning the repository in Termux. Nothing is built on the phone.
+
+**On the phone (Termux):**
+
+```bash
+pkg update -y && pkg install -y git
+git clone --depth 1 <this repository> deepranjan-ai && cd deepranjan-ai
+bash scripts/phone.sh            # installs the app, downloads and verifies the models (3.7 GB, once)
+bash scripts/phone.sh connect    # optional: let Termux control the phone, then
+bash scripts/phone.sh test       #   check every feature on the phone and get a report
+bash scripts/phone.sh update     # later: pull and install a new version
+```
+
+See [docs/PHONE.md](docs/PHONE.md).
+
+**On the development computer:**
 
 ```bash
 git clone --recurse-submodules <this repository>
 cd AI_Assistant
 scripts/setup-dev.sh            # once: Android SDK packages, native sources
 scripts/create-keystore.sh      # once: your own signing key (back it up)
-scripts/acceptance.sh           # phone connected by USB: build, install, models, test everything, report
+scripts/test.sh                 # unit tests
+scripts/build-android.sh        # writes dist/DeepranjanAI-release.apk and its on-phone tests; commit and push them
+scripts/acceptance.sh           # alternative to Termux: phone connected by USB, build, install, models, test everything
 ```
 
 On Windows use the `.ps1` script of the same name in PowerShell.
@@ -54,6 +82,7 @@ The individual steps are also available on their own: `test`, `build-android`, `
 
 | Document | For |
 |---|---|
+| [docs/PHONE.md](docs/PHONE.md) | Getting the app onto the phone by cloning in Termux; updating; testing on the phone itself |
 | [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) | The one-command run that installs and tests everything on the phone |
 | [docs/INSTALL.md](docs/INSTALL.md) | Building, installing, getting the models onto the phone, first-run checklist |
 | [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | Using the app day to day |
@@ -70,7 +99,8 @@ The individual steps are also available on their own: `test`, `build-android`, `
 core/     Platform-independent logic (Kotlin/JVM): planning, parsing, review, reports, retrieval, encryption
 engine/   Native AI bridge: llama.cpp + whisper.cpp behind JNI, built for Android and for desktop tests
 app/      Android application: Compose UI, encrypted Room database, alarms, services, model manager
-scripts/  Setup, build, model installation, deployment, tests (Linux/macOS .sh and Windows .ps1)
+scripts/  Setup, build, model installation, deployment, tests (Linux/macOS .sh and Windows .ps1); phone.sh for Termux
+dist/     The two committed build outputs the phone installs: the release APK and its on-phone tests
 tools/    Model catalogue and the evaluation scripts and results behind the model choices
 third_party/  llama.cpp and whisper.cpp (git submodules, pinned)
 ```

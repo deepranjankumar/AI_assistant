@@ -3,6 +3,10 @@
 Three stages: build the APK on a laptop, install it on the phone, put the AI models on the phone.
 After that the phone works on its own.
 
+**Installing by cloning the repository on the phone (Termux)** is described in
+[PHONE.md](PHONE.md); it replaces stages 3 to 5 below. This page covers building, and installing
+from a computer over USB.
+
 ## 1. Laptop setup (once)
 
 You need:
@@ -31,7 +35,10 @@ This installs Android platform 37.2, build tools 37.0.0, NDK r29 and CMake 3.31.
 | Signing key (once) | `scripts/create-keystore.sh` | `scripts\create-keystore.ps1` |
 | Release APK | `scripts/build-android.sh` | `scripts\build-android.ps1` |
 
-The APK is written to `dist/DeepranjanAI-release.apk` (about 74 MB, arm64).
+The APK is written to `dist/DeepranjanAI-release.apk` (about 77 MB, arm64), and the on-phone
+checks for that build to `dist/DeepranjanAI-acceptance-tests.apk`. These two files are the only
+build output that is committed: a phone that clones the repository installs them
+([PHONE.md](PHONE.md)).
 
 **The signing key matters.** `create-keystore` writes `release.jks` and `keystore.properties` in
 the project folder. Both are ignored by git. Back them up: Android only installs an update over an
@@ -69,9 +76,9 @@ app verifies the checksums again and installs.
 
 Open the app once before running the script, so that its import folder exists. If Android does not
 let the computer write into that folder, the script says so and copies the files to
-`Download/DeepranjanAI` on the phone instead; in that case use **Import from file** in Settings > AI
-models and pick each file. Keep the file names unchanged: the app recognises them and verifies them
-the same way.
+`Download/DeepranjanAI` on the phone instead; in that case use **Install from a folder** in
+Settings > AI models and choose that folder. Keep the file names unchanged: the app recognises them
+and verifies them the same way.
 
 | Model | Size | Used for |
 |---|---|---|
@@ -81,7 +88,8 @@ the same way.
 | Hindi voice Pratham | 67 MB | Speaking, when the phone has no offline Hindi voice |
 
 Optional: `--only stt-turbo` (English speech and automatic language detection, 574 MB),
-`--only speaker-diar` (speaker labels in meetings, 35 MB), `--only llm-qwen35-2b` (smaller, faster
+`--only speaker-diar` (speaker labels in meetings, 35 MB), `--only wake-tiny` (hands-free "Hey
+Deep", 44 MB; the assistant button does not need it), `--only llm-qwen35-2b` (smaller, faster
 language model with weaker Hindi, 1.3 GB), `--only tts-hi-priyamvada` (female voice).
 
 **Alternative: download on the phone.** In Settings > Privacy turn **Offline lock** off, press

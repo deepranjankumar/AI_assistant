@@ -57,8 +57,8 @@ object AcceptanceReport {
         }
     }
 
-    private val order = listOf("device", "cpu", "models", "tune", "assistant", "speech", "meeting", "microphone", "voice", "alarms", "screens", "isolation",
-        "memory", "coldstart", "doze", "kill", "reboot", "crashes", "device-suite")
+    private val order = listOf("device", "cpu", "models", "tune", "assistant", "speech", "meeting", "microphone", "voice", "alarms", "screens", "isolation", "assistant-button", "calls", "messages", "wake",
+        "memory", "coldstart", "doze", "kill", "kill-note", "reboot", "crashes", "device-suite")
 
     private val advice = mapOf(
         "tune" to "Settings > AI: set Context size to 2048 and Memory use to Memory saver, then Tune again. If it stays slow, install the smaller language model (Qwen 3.5 2B) in AI models; confirmations and briefings stay correct, free-form Hindi answers get weaker.",
@@ -71,6 +71,10 @@ object AcceptanceReport {
         "doze" to "Settings > Reliability: set battery use to Unrestricted so the phone's battery manager does not hold reminders back.",
         "kill" to "Settings > Reliability: set battery use to Unrestricted.",
         "reboot" to "Open the app once after a restart, and set battery use to Unrestricted. Some phones need \"auto-start\" allowed for the app.",
+        "assistant-button" to "Settings > Phone actions > Choose, then pick Deepranjan AI as the digital assistant app. Which button or gesture opens the assistant is set in the phone's own gesture settings.",
+        "calls" to "Settings > Phone actions: switch on \"Allow phone actions\" and allow Contacts and Phone. If a name is not found, add it under \"What you call people\".",
+        "messages" to "Settings > Phone actions: open notification access and switch Deepranjan AI on. If drafting is slow, see the advice for the language model.",
+        "wake" to "Hands-free listening is optional. If checks are slow or battery use is high, switch \"Hey Deep\" off and use the assistant button instead.",
         "voice" to "Install the built-in Hindi voice in Settings > AI models, or add an offline Hindi voice in the phone's text-to-speech settings.",
         "models" to "Run scripts/install-models with --push and then Settings > AI models > Install copied files.",
         "crashes" to "Send the lines listed to whoever maintains the app; they show where it stopped."

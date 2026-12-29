@@ -1,5 +1,10 @@
 package com.deepranjan.ai
 
+import com.deepranjan.ai.agent.AndroidContacts
+import com.deepranjan.ai.agent.AndroidDialer
+import com.deepranjan.ai.agent.AndroidMail
+import com.deepranjan.ai.agent.DeviceAgent
+import com.deepranjan.ai.agent.MessageInbox
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -34,6 +39,8 @@ import java.io.File
 /** Everything the app is made of, created once per process. */
 class AppGraph(val context: Context, database: AppDatabase? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** The time background work goes by. Tests replace it, so that nothing depends on the day they are run. */
+    @Volatile var clock: () -> java.time.LocalDateTime = { java.time.LocalDateTime.now() }
     val settings = SettingsStore(context)
     private val passphrase: ByteArray? = if (database == null) DatabaseKey.get(context) else null
     var db: AppDatabase = database ?: AppDatabase.openEncrypted(context, passphrase!!)
@@ -47,7 +54,9 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     val speaker = HindiSpeaker(context, models, settings)
     val recorder = CommandRecorder(context)
     val backup = BackupManager(context)
-    val assistant = Assistant(repo, ai, memory, planner, settings) { scheduler.scheduleReminders() }
+    /** Acts on the phone when told to (calls, message replies, email). Off until switched on in Settings. */
+    val deviceAgent = DeviceAgent(AndroidContacts(context), AndroidDialer(context), MessageInbox.also { it.init(context) }, AndroidMail(context), ai, settings)
+    val assistant = Assistant(repo, ai, memory, planner, settings, deviceAgent) { scheduler.scheduleReminders() }
     val review = ReviewService(repo, ai, planner, settings) { scheduler.scheduleReminders() }
 
     fun databasePassphrase(): ByteArray = passphrase ?: ByteArray(0)
@@ -88,11 +97,27 @@ open class App : Application() {
     protected open fun createGraph(): AppGraph = AppGraph(this)
     protected open val runStartupWork: Boolean = true
 
+    /** Whether one of the app's screens is showing. Android allows opening another app's screen only then. */
+    @Volatile var inForeground: Boolean = false
+        private set
+    private var startedActivities = 0
+
     override fun onCreate() {
         super.onCreate()
         com.deepranjan.ai.engine.NativeLibs.backendDir = applicationInfo.nativeLibraryDir.orEmpty()
         Notifications.createChannels(this)
         graph = createGraph()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { startedActivities++; inForeground = true }
+            override fun onActivityStopped(a: android.app.Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0); inForeground = startedActivities > 0 }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
+        // Which apps' message notifications may be read follows the setting.
+        graph.scope.launch { graph.settings.flow.collect { s -> MessageInbox.allowedApps = s.messageApps.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet() } }
         // The offline lock follows the user's setting from the first moment.
         graph.settings.flow.onEach { NetworkGate.offlineLock = it.offlineLock }.launchIn(graph.scope)
         if (runStartupWork) graph.scope.launch(Dispatchers.IO) {

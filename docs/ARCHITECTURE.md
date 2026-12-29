@@ -57,6 +57,60 @@ microphone -> CommandRecorder (stops on pause) -> AiRuntime.transcribeCommand (w
 Confirmations ("ठीक है दीपरंजन, ...") are Hindi templates filled with the real values, so what is
 spoken always matches what was saved.
 
+## Phone actions
+
+```
+"Hey Deep, reply him that I will come at five"
+      │  WakePhrase.strip
+      ▼
+DeviceCommandParser (core, rules)  ──►  Reply(to = "", instruction = "I will come at five")
+      │
+DeviceAgent (app)
+      ├─ MessageInbox.recent()          newest WhatsApp notification, held in memory
+      ├─ draft: language model words the reply (or the instruction verbatim without a model)
+      ├─ "Send it?"  ── pending, expires after 3 minutes ──►  yes / no / change
+      └─ MessageInbox.reply()           RemoteInput into the notification's own reply action
+```
+
+`Assistant.respond` gives `DeviceAgent` the first look at every sentence. The agent answers only
+when the sentence is a phone command or the answer to its own open question; everything else
+falls through to the normal flow. What is recognised as a command is decided by rules in
+`core/agent/DeviceActions.kt`, never by the model, so a model can neither invent a call nor be
+talked into one by the text of a message it is summarising.
+
+| Piece | Where | Notes |
+|---|---|---|
+| `Translit` | core | Rough Devanagari to Latin with schwa deletion, so one rule set covers Hindi, Hinglish and English and names match across scripts |
+| `NameMatcher` | core | Phonetic key plus consonant frame; relation words (papa, father, dad); honorifics ignored; "unique" requires a strong match with no close rival |
+| `DeviceAgent` | app | The confirmation rules; phone access behind four small interfaces so tests replace the phone |
+| `AndroidContacts`, `AndroidDialer`, `AndroidMail` | app | ContactsContract; `TelecomManager.placeCall` (works from the background); `mailto:` intent, or a notification to tap when the app is not on screen |
+| `MessageListener`, `MessageInbox` | app | `NotificationListenerService`; parses `MessagingStyle`; replies through the notification's `RemoteInput` action |
+
+Opening it like the phone's assistant (`assist/`): `DeepVoiceInteractionService`,
+`DeepSessionService` and a stub `RecognitionService` are what Android requires before an app can be
+chosen as the "digital assistant app". When the assistant gesture fires, the session starts
+`AssistActivity` (a translucent bottom sheet, also reachable through `ACTION_ASSIST`,
+`ACTION_VOICE_COMMAND` and a quick-settings tile). The sheet runs one `VoiceTurn`: beep, record
+until the speaker pauses, transcribe, `Assistant.handle`, speak, and listen again if the answer
+was a question. `VoiceTurn` is plain Kotlin with hearing, answering and speaking passed in, so
+its rules (no answer is never a yes; at most four rounds) are unit-tested with a scripted
+conversation and shared with the wake-word listener. No service runs between requests.
+
+"Hey Deep", optional (`voice/WakeWordService`, `core/agent/WakeWord.kt`):
+
+1. `WakeCapture` follows the microphone in 20 ms frames and finds utterances by loudness against
+   the room's noise level. Silence costs nothing.
+2. The first 2.4 s of each utterance go to **Whisper tiny** with the spelling hint "Hey Deep,";
+   `WakeGate.matches` compares what it wrote with the phrase by sound. One check per utterance.
+3. If it matches, the utterance is captured to its end and transcribed by the main speech model.
+   `WakeDecision` then decides: wake words only (ask for the request), a request, or a false alarm
+   (ignored unless it is an unmistakable phone command).
+4. The request goes through `Assistant.handle` like any other; the answer is spoken; if the
+   assistant asked a question the service beeps and listens once more.
+
+A dedicated keyword-spotting model was tried first and rejected on measurement; see
+MODEL_SELECTION.md.
+
 ## Planning
 
 `PriorityEngine.rank` scores every open task and records a reason for every point:
@@ -141,14 +195,21 @@ battery managers can delay work unless the app's battery use is set to unrestric
 
 - loads the language model or the speech model on first use and never both (the other is released
   first); the small embedding model can coexist;
-- releases after an idle period (default 90 s), when the app leaves the screen, and on
-  `onLowMemory`;
+- releases after an idle period (default 5 minutes), at once when the app leaves the screen, and
+  on `onLowMemory`;
+- is warmed up when the Assistant screen opens: the model is loaded and reads the fixed command
+  instructions then, so the first request is not the slow one;
 - refuses to start heavy work when the phone reports severe thermal status and drops to two
   threads at moderate;
-- uses half the cores, between 2 and 4, by default (phones mix fast and slow cores);
+- uses half the cores, between 2 and 4, by default (phones mix fast and slow cores); "Tune for
+  this phone" in Settings, which the acceptance run also performs, measures the loaded model at
+  2, 3, 4, 6 and 8 threads and keeps the fastest;
 - chooses "memory saver" loading when free RAM is under 3 GB: weights stay memory-mapped from the
   file instead of being re-packed into private memory, and batches are smaller;
 - keeps the evaluated prompt prefix between calls, so a repeated system prompt is not re-read.
+  Prompts are laid out for this: fixed instructions first, then whatever changes (the date and
+  time, saved information, the user's sentence). On a phone a few hundred prompt tokens cost as
+  much time as the whole answer.
 
 Context is 4096 tokens by default. CPU only: predictable memory, no GPU-driver dependency.
 

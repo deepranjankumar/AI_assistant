@@ -14,9 +14,13 @@
 #
 # Result: dist\acceptance\report.md, report.json and a screenshot of every screen.
 # Exit code 0 = everything works (possibly with things slower than target), 1 = something does not work.
-param([switch]$Emulator, [switch]$SkipLaptop, [switch]$SkipModels, [switch]$SkipBuild, [switch]$WithReboot, [switch]$KeepNetwork)
+param([switch]$Emulator, [switch]$SkipLaptop, [switch]$SkipModels, [switch]$SkipBuild, [switch]$WithReboot, [switch]$KeepNetwork, [switch]$Prebuilt)
+# -Prebuilt: use the APKs committed in dist\ instead of building (needs only adb).
+if ($Prebuilt) { $SkipLaptop = $true; $SkipBuild = $true }
 . "$PSScriptRoot\common.ps1"
-Need-Jdk; Find-Sdk; Adb-One
+if (-not $Prebuilt) { Need-Jdk }
+if (-not (Get-Command adb -ErrorAction SilentlyContinue)) { Find-Sdk }
+Adb-One
 
 $Profile_ = if ($Emulator) { "emulator" } else { "phone" }
 $TestPkg = "$AppId.test"
@@ -43,7 +47,8 @@ function Show-New {
 # Runs device tests. $What = class or class#method; $Extra = hashtable of instrumentation arguments.
 function Instrument($What, $Extra = @{}) {
     $args_ = @("shell", "am", "instrument", "-w", "-r", "-e", "profile", $Profile_, "-e", "class", "$AppId.$What")
-    foreach ($k in $Extra.Keys) { $args_ += @("-e", $k, "$($Extra[$k])") }
+    # Values travel through the device's shell: quote them, or a ";" or "(" in a sentence ends the command.
+    foreach ($k in $Extra.Keys) { $args_ += @("-e", $k, ("'" + ("$($Extra[$k])" -replace "'", "") + "'")) }
     $args_ += $Runner
     $out = (& adb @args_ 2>&1 | Out-String)
     $out | Add-Content $Log
@@ -73,7 +78,8 @@ if (-not $SkipBuild) {
     & (Join-Path $Root "gradlew.bat") -q ":app:assemble$btc" ":app:assemble${btc}AndroidTest" "-PtestBuildType=$bt" *>> $Log
     if ($LASTEXITCODE -ne 0) { Fail "Build failed (see $Log)" }
 }
-if (-not ((Test-Path $apk) -and (Test-Path $testApk))) { Fail "APKs not found. Run without -SkipBuild." }
+if ($Prebuilt) { $apk = "dist\DeepranjanAI-release.apk"; $testApk = "dist\DeepranjanAI-acceptance-tests.apk" }
+if (-not ((Test-Path $apk) -and (Test-Path $testApk))) { Fail "APKs not found. Run without -SkipBuild (or, with -Prebuilt, run 'git pull')." }
 
 # ---------------------------------------------------------------------------- 3. install
 $abi = Prop "ro.product.cpu.abi"
@@ -109,6 +115,8 @@ if (-not $SkipModels) {
         $llm = Join-Path $emu "test-llm.gguf"; $stt = Join-Path $emu "test-stt.bin"
         if (-not ((Test-Path $llm) -and (Test-Path $stt))) { Fail "Put a small GGUF chat model as test-llm.gguf and a small whisper model as test-stt.bin in $emu (or set EMU_MODELS)." }
         if (-not (Push-Into "import" @($llm, $stt))) { Fail "Could not copy the stand-in models." }
+        # The wake-word model is small enough to use as it is: the stand-in speech model is that very file.
+        & adb shell "cp $Base/import/test-stt.bin $Base/import/ggml-tiny-q8_0.bin" *>> $Log
     }
 }
 Step "Fixtures: speech samples"
@@ -168,12 +176,20 @@ try {
 
     Step "Recovery: the app's process is killed before the reminder is due (about 2.5 minutes)"
     Arm-And-Start 100
-    & adb shell am kill $AppId 2>$null | Out-Null
-    Start-Sleep -Seconds 3
-    $pidNow = (& adb shell pidof $AppId | Out-String).Trim()
-    Write-Host ("process after kill: " + $(if ($pidNow) { $pidNow } else { "not running" }))
+    $pidBefore = (& adb shell pidof $AppId | Out-String).Trim()
+    # "am kill" only removes a process Android already considers in the background; give it a moment, then
+    # fall back to "am stop-app", which ends the process the way the system does when it needs memory
+    # (unlike a force-stop, the app's alarms are kept).
+    foreach ($i in 1..5) { & adb shell am kill $AppId 2>$null | Out-Null; Start-Sleep -Seconds 2; if (-not (& adb shell pidof $AppId | Out-String).Trim()) { break } }
+    if ((& adb shell pidof $AppId | Out-String).Trim()) { & adb shell am stop-app $AppId 2>$null | Out-Null; Start-Sleep -Seconds 2 }
+    $pidAfter = (& adb shell pidof $AppId | Out-String).Trim()
+    $killed = $true
+    if (-not $pidAfter) { Write-Host "process $pidBefore was killed" }
+    elseif ($pidAfter -ne $pidBefore) { Write-Host "process $pidBefore was killed (Android has already started a new one, $pidAfter)" }
+    else { Write-Host "the process could not be killed from here (still $pidAfter)"; $killed = $false }
     Start-Sleep -Seconds 130
     if (-not (Instrument "RecoverySteps#verify" @{ label = "kill" })) { $script:Failed = $true }
+    if (-not $killed) { Note "kill-note" "Process kill" "info" "The app's process could not be killed from outside on this device, so the check above only shows that the reminder was delivered with the app in the background." }
 
     if ($WithReboot) {
         Step "Recovery: restart of the phone (about 6 minutes)"

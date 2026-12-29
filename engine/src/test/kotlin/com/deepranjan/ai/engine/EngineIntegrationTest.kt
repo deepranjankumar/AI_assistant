@@ -1,5 +1,12 @@
 package com.deepranjan.ai.engine
 
+import com.deepranjan.ai.core.agent.DeviceCommand
+import com.deepranjan.ai.core.agent.DeviceCommandParser
+import com.deepranjan.ai.core.agent.NameMatcher
+import com.deepranjan.ai.core.agent.WakeCapture
+import com.deepranjan.ai.core.agent.WakeGate
+import com.deepranjan.ai.core.agent.WakeDecision
+import com.deepranjan.ai.core.agent.ContactEntry
 import com.deepranjan.ai.core.assistant.IntentInterpreter
 import com.deepranjan.ai.core.assistant.IntentType
 import com.deepranjan.ai.core.decision.DecisionAnalysis
@@ -86,21 +93,23 @@ class EngineIntegrationTest {
             Case("Friday ko supplier ka payment karna hai, bahut zaroori hai.", setOf(IntentType.ADD_TASK, IntentType.ADD_REMINDER), LocalDate.of(2027, 1, 1), null),
             Case("अगले सोमवार को टीम के साथ sales review करना है।", setOf(IntentType.ADD_MEETING, IntentType.ADD_TASK), LocalDate.of(2027, 1, 4), null)
         )
-        var hindiConfirmations = 0
+        var outTokens = 0; var promptTokens = 0; var reused = 0
         val wrong = ArrayList<String>()
         for (c in cases) {
-            val r = gen(Prompts.intentSystem("Deepranjan", "दीपरंजन", now), c.text, Prompts.intentSchema, 220)
+            val r = gen(Prompts.intentSystem("Deepranjan"), Prompts.intentUser(c.text, now), Prompts.intentSchema, 160)
+            outTokens += r.generatedTokens; promptTokens += r.promptTokens; reused += chat().lastStats!!.reusedTokens
             val i = IntentInterpreter.fromModelOutput(r.text, c.text, now)
             assertNotNull("unparseable output for '${c.text}': ${r.text}", i)
             if (i!!.type !in c.types) wrong += "${c.text} -> ${i.type}"
             if (c.date != null) assertEquals("date for '${c.text}'", c.date, i.date)
             if (c.time != null) assertEquals("time for '${c.text}'", c.time, i.time)
             assertTrue("title must not be empty", i.title.isNotBlank())
-            if (devanagari.containsMatchIn(i.speechHi)) hindiConfirmations++
         }
-        println("[engine] intents: ${cases.size - wrong.size}/${cases.size} correct, Hindi confirmations $hindiConfirmations/${cases.size}; wrong: $wrong")
+        println("[engine] intents: ${cases.size - wrong.size}/${cases.size} correct; wrong: $wrong; per request on average ${outTokens / cases.size} tokens written, " +
+            "${promptTokens / cases.size} prompt tokens of which ${reused / cases.size} already held from the previous request")
         assertTrue("too many misunderstood commands: $wrong", wrong.size <= 1)
-        assertTrue("spoken confirmations must be Hindi", hindiConfirmations >= cases.size - 1)
+        // The fixed instructions must not be read again for every request.
+        assertTrue("instructions should be reused between requests", reused / cases.size > promptTokens / cases.size / 2)
     }
 
     private val savedInfo = """
@@ -291,9 +300,9 @@ class EngineIntegrationTest {
         val audio = File(modelsDir, "audio/synthetic/commands/cmd_doctor_pratham.wav")
         assumeTrue("synthetic test audio missing", audio.isFile)
         val heard = sttHindi().transcribe(Audio.readWav(audio), language = "hi", threads = 4, shortAudio = true).text
-        val r = gen(Prompts.intentSystem("Deepranjan", "दीपरंजन", now), heard, Prompts.intentSchema, 220)
+        val r = gen(Prompts.intentSystem("Deepranjan"), Prompts.intentUser(heard, now), Prompts.intentSchema, 160)
         val i = IntentInterpreter.fromModelOutput(r.text, heard, now)!!
-        println("[engine] heard '$heard' -> ${i.type} '${i.title}' ${i.date} ${i.time} | ${i.speechHi}")
+        println("[engine] heard '$heard' -> ${i.type} '${i.title}' ${i.date} ${i.time}")
         assertTrue(i.type in setOf(IntentType.ADD_MEETING, IntentType.ADD_TASK, IntentType.ADD_REMINDER))
         assertEquals(LocalDate.of(2026, 12, 31), i.date)
         assertEquals(LocalTime.of(10, 0), i.time)
@@ -330,5 +339,109 @@ class EngineIntegrationTest {
         assertTrue("rate card missing: $all", all.contains("rate card"))
         assertTrue("deposit follow-up missing: $all", all.contains("deposit"))
         assertTrue("risk missing", (report.risks + report.summary).any { it.contains("target", true) })
+    }
+
+    // ------------------------------------------------------------------ "Hey Deep" and phone actions
+
+    @Test fun wakeWordsAreCaughtAndOtherSpeechIsIgnored() = runBlocking<Unit> {
+        val tinyFile = File(modelsDir, "wake/ggml-tiny-q8_0.bin")
+        val dir = File(modelsDir, "audio/wake")
+        assumeTrue("wake model or audio not present", tinyFile.isFile && File(dir, "manifest.json").isFile)
+        val tiny = WhisperModel.load(tinyFile)
+        try {
+            var gateMs = 0L; var gateChecks = 0
+            // The app's own listener, fed 20 ms frames exactly as the microphone service feeds it.
+            suspend fun listen(pcm: FloatArray): List<FloatArray> {
+                val capture = WakeCapture { head ->
+                    val t0 = System.nanoTime()
+                    val heard = tiny.transcribe(head, language = "en", threads = 2, shortAudio = true, prompt = WakeGate.PROMPT, maxTokens = 12).text
+                    gateMs += (System.nanoTime() - t0) / 1_000_000; gateChecks++
+                    WakeGate.matches(heard)
+                }
+                val out = ArrayList<FloatArray>(); var i = 0
+                while (i + 320 <= pcm.size) { capture.feed(pcm.copyOfRange(i, i + 320))?.let { out += it }; i += 320 }
+                return out
+            }
+            val manifest = JsonTools.json.parseToJsonElement(File(dir, "manifest.json").readText()) as kotlinx.serialization.json.JsonArray
+            var noticed = 0; var correct = 0
+            val misses = ArrayList<String>()
+            val contacts = listOf("Papa", "Mummy", "Sharma Ji", "Verma Traders", "Amit Kumar", "Pooja").map { ContactEntry(it, listOf("0")) }
+            for (e in manifest) {
+                val o = e as kotlinx.serialization.json.JsonObject
+                val file = (o["file"] as kotlinx.serialization.json.JsonPrimitive).content
+                val action = (o["action"] as kotlinx.serialization.json.JsonPrimitive).content
+                val got = listen(Audio.readWav(File(dir, file)))
+                if (got.isEmpty()) { misses += "$file: not noticed"; continue }
+                noticed++
+                val text = sttHindi().transcribe(got.first(), language = "hi", threads = 4, shortAudio = true).text.trim()
+                val decision = WakeDecision.decide(text, got.first().size / 16000f)
+                val said = (decision as? WakeDecision.Result.Request)?.text.orEmpty()
+                val cmd = DeviceCommandParser.parse(said)
+                val ok = when (action) {
+                    // The name is looked up in the contacts exactly as the app does it.
+                    "call" -> cmd is DeviceCommand.Call && NameMatcher.unique(NameMatcher.rankLoose(cmd.who, contacts))?.contact?.name == "Papa"
+                    "reply" -> cmd is DeviceCommand.Reply
+                    "read" -> cmd == DeviceCommand.ReadLastMessage
+                    "wake_only" -> decision == WakeDecision.Result.AskForRequest
+                    else -> cmd == null && said.contains("काम")
+                }
+                if (ok) correct++ else misses += "$file: heard '$text' -> $decision"
+            }
+            // Ordinary speech: how often would the assistant wrongly think it was addressed?
+            val other = File(dir, "other").listFiles().orEmpty().filter { it.name.endsWith(".wav") }.sorted() +
+                File(modelsDir, "audio/synthetic/commands").listFiles().orEmpty().filter { it.name.endsWith(".wav") }.sorted() + File(modelsDir, "audio/synthetic/meeting.wav")
+            var seconds = 0.0; var gateFalse = 0; var finalFalse = 0
+            val falseTexts = ArrayList<String>()
+            val before = gateChecks
+            for (f in other) {
+                val pcm = Audio.readWav(f); seconds += pcm.size / 16000.0
+                for (u in listen(pcm)) {
+                    gateFalse++
+                    val text = sttHindi().transcribe(u, language = "hi", threads = 4, shortAudio = true).text.trim()
+                    if (WakeDecision.decide(text, u.size / 16000f) != WakeDecision.Result.Ignore) { finalFalse++; falseTexts += text.take(40) }
+                }
+            }
+            println("[engine] wake words: noticed $noticed/${manifest.size}, right action $correct/${manifest.size}; first check ${gateMs / gateChecks.coerceAtLeast(1)} ms on average (2 threads, this machine)")
+            println("[engine] wake misses: $misses")
+            println("[engine] other speech: ${"%.1f".format(seconds / 60)} min in ${other.size} recordings, ${gateChecks - before} utterance starts checked, " +
+                "$gateFalse passed the first check, $finalFalse passed both $falseTexts")
+            assertTrue("wake words noticed too rarely: $noticed of ${manifest.size}", noticed >= manifest.size * 0.7)
+            assertTrue("too many false wake-ups on other speech: $finalFalse", finalFalse <= 2)
+        } finally { tiny.close() }
+    }
+
+    @Test fun aChatReplyIsWrittenInTheSendersLanguageAndInventsNothing() {
+        val conv = listOf("Sharma Ji: Namaste Deepranjan ji", "Sharma Ji: Kal ki meeting kitne baje rakhni hai?")
+        val told = JsonTools.firstObject(gen(Prompts.replySystem("Deepranjan"), Prompts.replyUser("Sharma Ji", conv, "bolo kal shaam 5 baje"), Prompts.messageReplySchema, 160).text)!!.str("reply")
+        println("[engine] reply (told what to say): $told")
+        assertTrue("the stated time must be in the reply: $told", told.contains("5") || told.contains("paanch", true) || told.contains("पाँच"))
+        assertTrue("Hinglish message, so Latin letters: $told", !devanagari.containsMatchIn(told))
+
+        val free = JsonTools.firstObject(gen(Prompts.replySystem("Deepranjan"), Prompts.replyUser("Sharma Ji", conv, ""), Prompts.messageReplySchema, 160).text)!!.str("reply")
+        println("[engine] reply (no instruction): $free")
+        assertTrue("without an instruction it must not make up a time: $free", !Regex("\\d").containsMatchIn(free) && !free.contains("baje", true))
+
+        val hindi = JsonTools.firstObject(gen(Prompts.replySystem("Deepranjan"), Prompts.replyUser("Papa", listOf("Papa: घर कब आओगे?"), "आठ बजे तक आ जाऊँगा"), Prompts.messageReplySchema, 160).text)!!.str("reply")
+        println("[engine] reply (Hindi): $hindi")
+        assertTrue("Hindi message, so Devanagari: $hindi", devanagari.containsMatchIn(hindi) && (hindi.contains("आठ") || hindi.contains("8")))
+
+        val changed = JsonTools.firstObject(gen(Prompts.replySystem("Deepranjan"), Prompts.replyUser("Sharma Ji", conv, "make it 6 instead of 5", told), Prompts.messageReplySchema, 160).text)!!.str("reply")
+        println("[engine] reply (changed): $changed")
+        assertTrue("the change must be applied: $changed", changed.contains("6") && !changed.contains("5"))
+    }
+
+    @Test fun aMessageIsAnalysedFromItsOwnWordsAndAnEmailSaysOnlyWhatWasAsked() {
+        val conv = listOf("Verma Traders: Payment of Rs 45,000 for invoice 218 is pending since Monday. Please clear it today or we will have to hold the next dispatch.")
+        val a = JsonTools.firstObject(gen(Prompts.messageAnalysisSystem("Deepranjan", "दीपरंजन"), Prompts.messageAnalysisUser("Verma Traders", conv), Prompts.messageAnalysisSchema, 420).text)!!
+        println("[engine] analysis: ${a.str("summary_en")} | wants: ${a.str("what_they_want")} | tone: ${a.str("tone")} | urgency: ${a.str("urgency")} | hi: ${a.str("speech_hi")}")
+        assertTrue(a.str("summary_en").contains("45,000") || a.str("summary_en").contains("45000") || a.str("what_they_want").contains("45"))
+        assertTrue("held dispatch and 'today' make this pressing", a.str("urgency") in setOf("high", "medium"))
+        assertTrue(devanagari.containsMatchIn(a.str("speech_hi")))
+        assertTrue("the suggested reply must not promise a payment: ${a.str("suggested_reply")}", !a.str("suggested_reply").contains("paid", true))
+
+        val e = JsonTools.firstObject(gen(Prompts.emailSystem("Deepranjan"), Prompts.emailUser("Verma Traders", "the quotation will come on Friday"), Prompts.emailSchema, 380).text)!!
+        println("[engine] email: ${e.str("subject")} || ${e.str("body").replace("\n", " / ")}")
+        assertTrue(e.str("subject").isNotBlank() && e.str("body").contains("Friday") && e.str("body").contains("Deepranjan"))
+        assertTrue("no invented amount or date", !Regex("\\d{2,}").containsMatchIn(e.str("body")))
     }
 }

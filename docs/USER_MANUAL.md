@@ -47,8 +47,80 @@ Things to know:
 - **Without an AI model installed** the app is in basic mode: adding tasks, reminders and meetings
   by simple phrases and asking about your plan still work; your words are saved as spoken and not
   translated.
-- The assistant changes only its own records. It cannot send messages, make payments or contact
-  anyone.
+- The assistant changes only its own records, unless you switch on **phone actions** (next
+  section). It cannot make payments.
+
+## Talking to it like the phone's assistant
+
+You do not have to open the app. Make it the phone's assistant once:
+
+1. **Settings > Phone actions > Choose** (in the app). Android's settings open.
+2. Tap **Digital assistant app** and pick **Deepranjan AI**.
+
+From then on the phone's assistant gesture opens a small sheet at the bottom of the screen that
+beeps and listens. Which gesture that is depends on the phone and its settings: usually **press
+and hold the power button**, or a swipe in from a bottom corner; a headset's voice button works
+too. Say what you want ("call papa", "reply him that I will come at five", "what is planned
+today?"). It does it, answers aloud in Hindi, shows the answer, and closes after a few seconds.
+When it asks "Send it?" it beeps and listens again, and shows Yes and No buttons.
+
+- **The microphone is on only while the sheet is listening.** Nothing listens in between.
+- On a locked phone it asks you to unlock first. "Allow on the lock screen" changes that; with it
+  on, anyone holding the phone can give it commands.
+- There is also an **"Ask Deep" tile** for the quick settings (pull down, edit tiles, add it), and
+  **Try it now** in Settings opens the same sheet.
+- The first request after a while is slower, because the speech model has to be loaded.
+
+## Phone actions and "Hey Deep"
+
+Switch on **Settings > Phone actions > Allow phone actions**, then allow what you want to use:
+Contacts and Phone for calls, notification access for WhatsApp messages. All of it is off until
+you do.
+
+| Say | What happens |
+|---|---|
+| "Call papa" / "पापा को कॉल करो" / "Sharma ji ko phone lagao" | Finds the contact and calls. If two contacts fit, or the name is unclear, it asks which one |
+| "Read my last message" / "आखिरी मैसेज पढ़ो" | Reads out the newest WhatsApp message |
+| "Analyse my last message" | Explains what it says, what the sender wants, tone and urgency, what to check before answering, and suggests a reply |
+| "Reply him that I will come at five" / "isko reply karo ki main 5 baje aaunga" | Writes the reply in the language of the message, shows it, reads it out and asks **"Send it?"** |
+| "Reply him" | Writes a short, non-committal reply itself and asks the same question |
+| "Reply to papa that ..." | Answers papa's latest message, not the newest one |
+| "Mail Verma ji that the quotation will come on Friday" | Writes the email and opens it in your mail app, filled in. You press Send |
+
+When it asks "Send it?":
+
+- **"yes" / "ok" / "हाँ" / "भेज दो"** sends exactly the text shown. On screen there are also Yes and No buttons.
+- **"no" / "नहीं" / "मत भेजो"** cancels.
+- **Anything else changes the draft** ("make it more polite", "say six instead of five") and it asks again.
+- If you say nothing, nothing is sent.
+- If the message came from a group, the reply goes to the whole group, and it says so before asking.
+
+Names: it matches what you say to your contacts by sound, in Hindi or English ("पापा" finds
+"Papa", "father" finds "Papa", "शर्मा जी" finds "Sharma Ji"). If you call someone by a name that is
+not in the contact ("boss"), it asks once who that is and remembers. You can also set these under
+**Settings > Phone actions > What you call people**.
+
+**"Hey Deep" (optional, off by default).** The assistant button above is the recommended way: it
+needs no always-on microphone. If you want fully hands-free use anyway, switch on **Listen for
+"Hey Deep"** and you can speak without touching the phone: "Hey Deep, call papa". (An iPhone hears
+"Hey Siri" with a special low-power chip. Android keeps that chip for the phone's built-in
+assistant, so an app like this one can only listen by keeping the microphone open.) Say the wake words and the request in one go, or say
+"Hey Deep", wait for the beep, then speak. It answers aloud in Hindi and, when it asks a question,
+beeps and listens for your yes or no.
+
+- A notification stays visible the whole time it is listening, with a Stop button.
+- It uses noticeably more battery, because the microphone is always open.
+- After the phone restarts, Android does not allow it to start by itself: open the app once (a
+  notification reminds you).
+- It needs the small "Wake words" model (44 MB), which is not installed by default: Settings > AI
+  models > Wake words, or `scripts/install-models.sh --only wake-tiny`.
+- It was tuned and measured with synthetic voices only (see MODEL_SELECTION.md). How well it hears
+  **your** voice in your rooms is something to try; if it mishears often, use the microphone
+  button instead, which does not depend on the wake words.
+
+What it will not do: send a WhatsApp message to someone who has not just written to you (it can
+only answer a message whose notification is still on the phone), press Send on an email, or act
+on anything it merely overheard.
 
 ## Daily Planner
 

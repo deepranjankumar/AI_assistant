@@ -1,6 +1,12 @@
 package com.deepranjan.ai
 
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.deepranjan.ai.ai.InstallState
 import com.deepranjan.ai.ai.ModelCatalog
@@ -21,6 +27,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -105,6 +112,26 @@ class SecurityAndModelsTest {
         assertTrue("rejected data is not left behind", models.dir(spec).listFiles().orEmpty().none { it.length() > 0 })
     }
 
+    @Test fun aFolderPickedOnThePhoneIsScannedVerifiedAndLeftUntouched() = runBlocking {
+        // The folder scripts/phone.sh downloads into, as the system's folder picker would hand it over.
+        val folder = File(app.cacheDir, "DeepranjanAI").apply { deleteRecursively(); mkdirs() }
+        val spec = ModelCatalog.byId("embed-gemma2")!!
+        File(folder, spec.files.first().name).writeText("damaged download")
+        File(folder, "notes.txt").writeText("x")
+        FolderProvider.root = folder
+        Robolectric.setupContentProvider(FolderProvider::class.java, FolderProvider.AUTHORITY)
+        val tree = DocumentsContract.buildTreeDocumentUri(FolderProvider.AUTHORITY, "root")
+
+        val results = models.importFromFolder(tree)
+        assertEquals("only the catalog file is considered: $results", 1, results.size)
+        assertTrue(results.single().contains("checksum mismatch, rejected"))
+        assertFalse(models.isInstalled(spec))
+        assertEquals("the picked folder is not changed", setOf(spec.files.first().name, "notes.txt"), folder.list()!!.toSet())
+
+        folder.listFiles()!!.forEach { it.delete() }
+        assertTrue(models.importFromFolder(tree).single().contains("No model files found"))
+    }
+
     @Test fun aModelBroughtByTheUserIsStoredWithItsChecksumAndCanBeRemoved() = runBlocking {
         val src = File(app.cacheDir, "my-model.gguf").apply { writeBytes(ByteArray(4096) { (it % 251).toByte() }) }
         val msg = models.importFromUri(Uri.fromFile(src), ModelKind.LLM)
@@ -154,6 +181,23 @@ class SecurityAndModelsTest {
         assertEquals(NOW.toLocalDate(), s.automation.lastBriefingDate); assertNull(s.automation.lastReviewDoneDate)
         store.clear()
     }
+}
+
+/** A stand-in for the system's storage provider: one folder, listed and opened through document URIs. */
+class FolderProvider : ContentProvider() {
+    companion object { const val AUTHORITY = "com.deepranjan.ai.test.documents"; lateinit var root: File }
+    override fun onCreate() = true
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
+        val c = MatrixCursor(arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME))
+        if (uri.path.orEmpty().endsWith("/children")) root.listFiles().orEmpty().forEach { c.addRow(arrayOf("root/${it.name}", it.name)) }
+        return c
+    }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(File(root, DocumentsContract.getDocumentId(uri).substringAfter("root/")), ParcelFileDescriptor.MODE_READ_ONLY)
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
 }
 
 /** The download scripts read tools/models.json; it must describe exactly the files the app expects. */

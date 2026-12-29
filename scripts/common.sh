@@ -23,12 +23,24 @@ find_sdk() {
     export PATH="$ANDROID_HOME/platform-tools:$PATH"
 }
 
+# True when the scripts run on the phone itself, in Termux (see scripts/phone.sh).
+on_phone() { [ -n "${TERMUX_VERSION:-}" ] || [ "${DEEPRANJAN_ON_PHONE:-}" = "1" ]; }
+
+# adb: from PATH if it is there (Termux's android-tools, or a computer with only platform-tools), else from the Android SDK.
+need_adb() { command -v adb >/dev/null 2>&1 || find_sdk; }
+
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
 APP_ID="com.deepranjan.ai"
 # One device only: set ANDROID_SERIAL when more than one is connected.
 adb_one() {
     command -v adb >/dev/null 2>&1 || die "adb not found. It is in the Android SDK's platform-tools folder."
+    if [ -z "${ANDROID_SERIAL:-}" ] && on_phone; then
+        # Termux talking to its own phone: the same phone can be listed twice (by address and by name). Take the first.
+        local first; first=$(adb devices | awk 'NR>1 && $2=="device" && !seen {print $1; seen=1}')
+        [ -n "$first" ] || die "Termux is not connected to this phone. Run: bash scripts/phone.sh connect"
+        export ANDROID_SERIAL="$first"
+    fi
     if [ -z "${ANDROID_SERIAL:-}" ]; then
         local n; n=$(adb devices | awk 'NR>1 && $2=="device"' | wc -l | tr -d ' ')
         [ "$n" = "1" ] || die "$n devices are connected and ready. Connect exactly one phone with USB debugging on, or set ANDROID_SERIAL to its serial (see 'adb devices')."

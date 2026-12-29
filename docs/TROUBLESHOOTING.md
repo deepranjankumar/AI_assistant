@@ -56,6 +56,28 @@
 | English is written in Devanagari | Expected with the Hindi-tuned model. For mostly-English speech set "I speak" to English and install large-v3-turbo. |
 | It cut me off / kept listening | Recording stops after about 1.6 s of silence; in a noisy room tap the button to stop. |
 
+## Phone actions and "Hey Deep"
+
+| Problem | Fix |
+|---|---|
+| "Phone actions are switched off" | Settings > Phone actions > Allow phone actions |
+| It asks for permission to read contacts or place calls | Settings > Phone actions: press Allow next to Contacts and Phone |
+| It cannot see messages | Settings > Phone actions > Messages > Open, then switch Deepranjan AI on in Android's notification access list. On some phones Android first shows a warning for apps installed outside the Play Store: Settings > Apps > Deepranjan AI > menu > Allow restricted settings |
+| "There is no recent message" although one arrived | It sees a message only while its notification is on the phone. If WhatsApp notifications are muted, or you already opened the chat, there is nothing to read |
+| "Cannot be answered from here" | The notification no longer has a reply box (for example after you opened WhatsApp). Answer in WhatsApp |
+| It calls the wrong person, or asks every time | Settings > Phone actions > What you call people: add what you say and the exact contact name |
+| It does not find a contact that exists | Say the name as it is saved. Contacts without a phone number cannot be called; contacts without an email address cannot be mailed |
+| The email opened but was not sent | That is by design: you press Send in the mail app. From the lock screen it leaves a notification to tap instead |
+| Holding the power button opens another assistant, or the power menu | In the app: Settings > Phone actions > Choose, then pick Deepranjan AI as the digital assistant app. Which button or gesture calls the assistant is a phone setting (look under gestures or the power button in the phone's Settings) |
+| Deepranjan AI is not in the list of assistant apps | Update the app (`bash scripts/phone.sh update`); versions before the assistant feature cannot be chosen |
+| The sheet opens but says the microphone is not allowed | Press Allow when it asks, or Settings > Reliability > Microphone |
+| The sheet opens, I speak, and it takes long | The first request loads the speech model, and anything that is not a phone command loads the language model too. Later requests are faster while the models stay in memory |
+| On the lock screen it asks me to unlock | That is the default. Settings > Phone actions > Allow on the lock screen changes it |
+| "Hey Deep" does not react | Check Settings > Phone actions shows "Listening". Say it a little slower and louder, then pause or continue with the request. The line "Last heard" shows what it understood |
+| "Hey Deep" reacts but ignores the request | "Last heard: Ignored (not for me)" means the speech model did not hear a request addressed to it. Say "Hey Deep", wait for the beep, then speak |
+| "Hey Deep" stopped after a restart | Android does not let a microphone service start by itself. Open the app once |
+| Battery drains faster | The microphone is always open while "Hey Deep" is on. Switch it off and use the microphone button |
+
 ## Briefings and reminders
 
 | Problem | Fix |

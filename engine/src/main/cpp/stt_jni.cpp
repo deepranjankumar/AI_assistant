@@ -114,7 +114,7 @@ Java_com_deepranjan_ai_engine_WhisperNative_nativeIsMultilingual(JNIEnv *, jclas
 JNIEXPORT jbyteArray JNICALL
 Java_com_deepranjan_ai_engine_WhisperNative_nativeTranscribe(
         JNIEnv * env, jclass, jlong handle, jfloatArray jpcm, jbyteArray jlanguage, jint n_threads,
-        jbyteArray jprompt, jbyteArray jvad_model, jboolean short_audio, jint beam_size, jobject progress) {
+        jbyteArray jprompt, jbyteArray jvad_model, jboolean short_audio, jint beam_size, jint max_tokens, jobject progress) {
     auto * h = reinterpret_cast<SttHandle *>(handle);
     if (h == nullptr) {
         throw_java(env, "java/lang/IllegalStateException", "Speech model is not loaded");
@@ -158,6 +158,8 @@ Java_com_deepranjan_ai_engine_WhisperNative_nativeTranscribe(
     params.suppress_blank   = true;
     params.suppress_nst     = false;
     params.initial_prompt   = prompt.empty() ? nullptr : prompt.c_str();
+    // A cap for the wake-word check: a tiny model can repeat a short phrase until the window is full.
+    if (max_tokens > 0) params.max_tokens = max_tokens;
     params.abort_callback           = abort_cb;
     params.abort_callback_user_data = h;
 
@@ -165,7 +167,7 @@ Java_com_deepranjan_ai_engine_WhisperNative_nativeTranscribe(
         // A spoken command is a few seconds long: shrink the encoder window to the audio that exists
         // instead of always processing 30 seconds. 1500 frames = 30 s.
         const double seconds = (double) n_samples / WHISPER_SAMPLE_RATE;
-        params.audio_ctx      = std::min(1500, std::max(384, (int) std::ceil(seconds * 50.0) + 128));
+        params.audio_ctx      = std::min(1500, std::max(max_tokens > 0 ? 256 : 384, (int) std::ceil(seconds * 50.0) + 128));
         params.single_segment = true;
         params.no_timestamps  = true;
     } else if (!vad_model.empty()) {

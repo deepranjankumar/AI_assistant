@@ -61,6 +61,8 @@ class BootReceiver : BroadcastReceiver() {
                 // so missed items are delivered as notifications only.
                 AutomationRunner(context.applicationContext, graph).catchUp(maySpeak = false)
                 graph.resumeUnfinishedMeetings()
+                // Android does not let a microphone service start by itself after a restart.
+                if (graph.settings.get().wakeWord && intent.action == Intent.ACTION_BOOT_COMPLETED) com.deepranjan.ai.voice.askToReopen(context.applicationContext)
             } finally {
                 result.finish()
             }
@@ -140,8 +142,9 @@ class AutomationRunner(private val context: Context, private val graph: AppGraph
 class HeartbeatWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val graph = (applicationContext as App).graph
-        graph.scheduler.scheduleAll()
-        AutomationRunner(applicationContext, graph).catchUp(maySpeak = false)
+        val now = graph.clock()
+        graph.scheduler.scheduleAll(now)
+        AutomationRunner(applicationContext, graph).catchUp(maySpeak = false, now = now)
         graph.resumeUnfinishedMeetings()
         return Result.success()
     }

@@ -1,0 +1,104 @@
+{
+ "emulated_cpu": "cortex-a710",
+ "kernel_variant": "armv9.0_1 (NEON + DOTPROD + I8MM + FP16 + SVE2)",
+ "threads": 12,
+ "checks": [
+  {
+   "name": "ARM kernels in use match the phone's variant",
+   "passed": true,
+   "detail": "n_threads = 2 (n_threads_batch = 2) / 224 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | SVE = 1 | DOTPROD = 1 | SVE_CNT = 16 | REPACK = 1 |"
+  },
+  {
+   "name": "Gemma 4 E2B: ARM continuation agrees with x86",
+   "passed": true,
+   "detail": "12 leading words identical; ARM: \":\n\n1. **Prioritization:** Deciding what absolutely *must* get done.\n2. **Time Blocking\" (77 s under emulation)"
+  },
+  {
+   "name": "Gemma 4 E2B on ARM: commands understood, valid JSON, Hindi confirmation",
+   "passed": true,
+   "detail": "4/4 intents, 4/4 Hindi confirmations; e.g. कल शाम 6 बजे शर्मा जी के साथ मीटिंग रख दो।"
+  },
+  {
+   "name": "EmbeddingGemma 2 on ARM: vectors equal x86 and retrieval ranks correctly",
+   "passed": true,
+   "detail": "cosine between ARM and x86 vectors: [0.9999, 0.9999, 0.9999, 0.9999]; cross-language retrieval correct: True"
+  },
+  {
+   "name": "Whisper Hindi-tuned on ARM: spoken commands transcribed",
+   "passed": true,
+   "detail": "कल मुझे डिस्ट्रीब्यूटर से मिलना है; आज शाम चार बजे बैंक को कॉल करने की याद दिलाना; परसों सुबह दस बजे डॉक्टर के पास जाना है"
+  },
+  {
+   "name": "Voice-activity detection and long-audio decoding: ARM agrees with x86",
+   "passed": true,
+   "detail": "2 segments on ARM, 2 on x86, identical segment times: True, text agreement 0.915 (283 s under emulation)"
+  }
+ ],
+ "notes": {
+  "system_info": "n_threads = 2 (n_threads_batch = 2) / 224 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | SVE = 1 | DOTPROD = 1 | SVE_CNT = 16 | REPACK = 1 |",
+  "greedy_x86": ":\n\n1. **Prioritization:** Deciding what absolutely *must* get done.\n2. **Time Blocking",
+  "greedy_arm": ":\n\n1. **Prioritization:** Deciding what absolutely *must* get done.\n2. **Time Blocking",
+  "intents": [
+   {
+    "text": "Remind me to call the bank at 4 pm today.",
+    "intent": "add_reminder",
+    "speech_hi": "आज शाम 4 बजे बैंक को कॉल करने की याद दिलाना।",
+    "seconds": 181
+   },
+   {
+    "text": "Kal shaam 6 baje Sharma ji ke saath meeting rakh do.",
+    "intent": "add_meeting",
+    "speech_hi": "कल शाम 6 बजे शर्मा जी के साथ मीटिंग रख दो।",
+    "seconds": 156
+   },
+   {
+    "text": "याद रखना कि मुझे सुबह की चाय बिना चीनी के पसंद है।",
+    "intent": "add_memory",
+    "speech_hi": "याद रहेगा कि मुझे बिना चीनी की चाय पसंद है।",
+    "seconds": 155
+   },
+   {
+    "text": "आज मेरे कौन कौन से काम बाकी हैं?",
+    "intent": "query",
+    "speech_hi": "आपके बाकी काम क्या हैं?",
+    "seconds": 146
+   }
+  ],
+  "embedding_agreement": [
+   0.99991,
+   0.99988,
+   0.99992,
+   0.99991
+  ],
+  "speech": [
+   {
+    "file": "commands/cmd_meet_distributor_pratham.wav",
+    "text": "कल मुझे डिस्ट्रीब्यूटर से मिलना है",
+    "ok": true,
+    "seconds": 33
+   },
+   {
+    "file": "commands/cmd_remind_bank_priyamvada.wav",
+    "text": "आज शाम चार बजे बैंक को कॉल करने की याद दिलाना",
+    "ok": true,
+    "seconds": 35
+   },
+   {
+    "file": "commands/cmd_doctor_pratham.wav",
+    "text": "परसों सुबह दस बजे डॉक्टर के पास जाना है",
+    "ok": true,
+    "seconds": 33
+   }
+  ],
+  "meeting_lines_x86": [
+   "[00:00:00.030 --> 00:00:32.530]  �गगगगगगगगगगगगप्ता इंटरप्राइजेज का सिक्योरिटी डिपोजिट पाँच जनवरी तक फॉलोअप कीजिए ठीक है सर अगर डिपोजिट देर से आया तो जनवरी का आज प्रावधान है",
+   "[00:00:32.530 --> 00:00:34.330]  �ा टारगेट मिस हो सकता है"
+  ],
+  "meeting_lines_arm": [
+   "[00:00:00.030 --> 00:00:32.530]  �गगगगगगगगगगगप्ता इंटरप्राइजेज का सिक्योरिटी डिपोजिट पाँच जनवरी तक फॉलोअप कीजिए ठीक है सर अगर डिपोजिट देर से आया तो जनवरी का अधिकारी ने जनवरी के लिए प्रतिबद्ध है",
+   "[00:00:32.530 --> 00:00:34.330]  �ा टारगेट मिस हो सकता है"
+  ]
+ },
+ "passed": 6,
+ "total": 6
+}

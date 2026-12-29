@@ -5,7 +5,8 @@ enum class ModelKind(val label: String, val purpose: String) {
     EMBEDDING("Memory search model", "Finds remembered facts by meaning, across Hindi and English"),
     STT("Speech recognition", "Turns your voice and meeting recordings into text"),
     TTS("Hindi voice", "Speaks replies in Hindi without the phone's own voice engine"),
-    SPEAKER("Speaker separation", "Labels who spoke when in meeting recordings")
+    SPEAKER("Speaker separation", "Labels who spoke when in meeting recordings"),
+    WAKE("Wake words", "Listens for \"Hey Deep\" so the assistant can be used without touching the phone")
 }
 
 data class ModelFile(
@@ -54,6 +55,13 @@ object ModelCatalog {
             license = "Apache-2.0 (Alibaba)",
             files = listOf(ModelFile("Qwen3.5-2B-Q4_K_M.gguf", "$HF/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
                 "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", 1_280_835_840))
+        ),
+        ModelSpec(
+            id = "wake-tiny", kind = ModelKind.WAKE, title = "Whisper tiny (Q8)",
+            summary = "Optional. Needed only for hands-free \"Hey Deep\"; the assistant button does not use it. 44 MB.",
+            license = "MIT (OpenAI Whisper, whisper.cpp conversion)",
+            files = listOf(ModelFile("ggml-tiny-q8_0.bin", "$HF/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q8_0.bin",
+                "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca", 43_537_433))
         ),
         ModelSpec(
             id = "embed-gemma2", kind = ModelKind.EMBEDDING, title = "EmbeddingGemma 2 (Q8)", recommended = true,

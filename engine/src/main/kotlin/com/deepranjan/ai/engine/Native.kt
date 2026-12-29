@@ -72,7 +72,7 @@ internal object WhisperNative {
     @JvmStatic external fun nativeIsMultilingual(handle: Long): Boolean
     @JvmStatic external fun nativeTranscribe(
         handle: Long, pcm: FloatArray, language: ByteArray, nThreads: Int, prompt: ByteArray,
-        vadModel: ByteArray, shortAudio: Boolean, beamSize: Int, progress: ProgressCallback?
+        vadModel: ByteArray, shortAudio: Boolean, beamSize: Int, maxTokens: Int, progress: ProgressCallback?
     ): ByteArray?
     @JvmStatic external fun nativeVadSegments(vadModel: ByteArray, pcm: FloatArray, nThreads: Int): FloatArray?
 }

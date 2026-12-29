@@ -111,7 +111,7 @@ fun TasksScreen(vm: AppViewModel) {
             }
         }
         ExtendedFloatingActionButton(onClick = { editing = Task(title = "", createdAt = now) }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Task") })
+            icon = { Icon(Icons.Outlined.Add, "Add a task") }, text = { Text("Task") })
     }
     editing?.let { t ->
         TaskEditor(t, tasks.filter { it.isOpen && it.id != t.id }, projects, goals, onDismiss = { editing = null },

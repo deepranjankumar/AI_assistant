@@ -42,15 +42,41 @@ data class AppSettings(
     val threads: Int = 0,
     val contextSize: Int = 4096,
     val memoryMode: MemoryMode = MemoryMode.AUTO,
-    val idleUnloadSeconds: Int = 90,
+    /** How long an unused model stays in memory. It is released at once when the app leaves the screen. */
+    val idleUnloadSeconds: Int = 300,
     /** While on, the app refuses to open any network connection, including model downloads. */
     val offlineLock: Boolean = true,
     val wifiOnlyDownloads: Boolean = true,
     val keepRecordings: Boolean = true,
     val speakerLabels: Boolean = true,
     val darkTheme: String = "system",
+    /** Master switch for acting on the phone: calling, reading and answering messages, preparing email. Off until the user turns it on. */
+    val phoneActions: Boolean = false,
+    /** Listen for "Hey Deep" in the background (a visible, always-on microphone service). */
+    val wakeWord: Boolean = false,
+    /** Let the assistant sheet work on a locked phone without unlocking first. */
+    val assistWhenLocked: Boolean = false,
+    /** Ask "Shall I call ...?" even when the name is unambiguous. */
+    val askBeforeCalling: Boolean = false,
+    /** Apps whose message notifications may be read and answered, comma separated package names. */
+    val messageApps: String = DEFAULT_MESSAGE_APPS,
+    /** What the user calls people, one "spoken name=contact name" per line ("papa=Ramesh Kumar"). */
+    val people: String = "",
     val automation: AutomationState = AutomationState()
 )
+
+const val DEFAULT_MESSAGE_APPS = "com.whatsapp,com.whatsapp.w4b"
+
+/** The user's own names for people: spoken name (lower case) to the contact's name as saved. */
+fun AppSettings.peopleMap(): Map<String, String> = people.lines().mapNotNull { l ->
+    val i = l.indexOf('='); if (i <= 0) null else l.take(i).trim().lowercase() to l.drop(i + 1).trim()
+}.filter { it.first.isNotBlank() && it.second.isNotBlank() }.toMap()
+
+fun AppSettings.withPerson(spoken: String, contact: String): AppSettings =
+    copy(people = (peopleMap() + (spoken.trim().lowercase() to contact.trim())).entries.joinToString("\n") { "${it.key}=${it.value}" })
+
+fun AppSettings.withoutPerson(spoken: String): AppSettings =
+    copy(people = (peopleMap() - spoken.trim().lowercase()).entries.joinToString("\n") { "${it.key}=${it.value}" })
 
 class SettingsStore(private val context: Context) {
     private object K {
@@ -82,6 +108,12 @@ class SettingsStore(private val context: Context) {
         val keepRecordings = booleanPreferencesKey("keepRecordings")
         val speakerLabels = booleanPreferencesKey("speakerLabels")
         val darkTheme = stringPreferencesKey("darkTheme")
+        val phoneActions = booleanPreferencesKey("phoneActions")
+        val wakeWord = booleanPreferencesKey("wakeWord")
+        val askBeforeCalling = booleanPreferencesKey("askBeforeCalling")
+        val assistWhenLocked = booleanPreferencesKey("assistWhenLocked")
+        val messageApps = stringPreferencesKey("messageApps")
+        val people = stringPreferencesKey("people")
         val lastBriefing = stringPreferencesKey("lastBriefingDate")
         val lastReviewPrompt = stringPreferencesKey("lastReviewPromptDate")
         val lastReviewDone = stringPreferencesKey("lastReviewDoneDate")
@@ -125,6 +157,12 @@ class SettingsStore(private val context: Context) {
             keepRecordings = p[K.keepRecordings] ?: d.keepRecordings,
             speakerLabels = p[K.speakerLabels] ?: d.speakerLabels,
             darkTheme = p[K.darkTheme] ?: d.darkTheme,
+            phoneActions = p[K.phoneActions] ?: d.phoneActions,
+            wakeWord = p[K.wakeWord] ?: d.wakeWord,
+            askBeforeCalling = p[K.askBeforeCalling] ?: d.askBeforeCalling,
+            assistWhenLocked = p[K.assistWhenLocked] ?: d.assistWhenLocked,
+            messageApps = p[K.messageApps] ?: d.messageApps,
+            people = p[K.people] ?: d.people,
             automation = AutomationState(date(p, K.lastBriefing), date(p, K.lastReviewPrompt), date(p, K.lastReviewDone))
         )
     }
@@ -162,6 +200,12 @@ class SettingsStore(private val context: Context) {
             p[K.keepRecordings] = s.keepRecordings
             p[K.speakerLabels] = s.speakerLabels
             p[K.darkTheme] = s.darkTheme
+            p[K.phoneActions] = s.phoneActions
+            p[K.wakeWord] = s.wakeWord
+            p[K.askBeforeCalling] = s.askBeforeCalling
+            p[K.assistWhenLocked] = s.assistWhenLocked
+            p[K.messageApps] = s.messageApps
+            p[K.people] = s.people
             fun put(k: Preferences.Key<String>, d: LocalDate?) { if (d == null) p.remove(k) else p[k] = d.toString() }
             put(K.lastBriefing, s.automation.lastBriefingDate)
             put(K.lastReviewPrompt, s.automation.lastReviewPromptDate)

@@ -1,5 +1,6 @@
 package com.deepranjan.ai.ui.screens
 
+import androidx.compose.ui.platform.testTag
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,9 @@ fun ModelsScreen(vm: AppViewModel) {
     var deleting by remember { mutableStateOf<String?>(null) }
     var importKind by remember { mutableStateOf(ModelKind.LLM) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importModel(uri, importKind) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) vm.importFolder(uri) }
+    val importing by vm.importing.collectAsState()
+    val importResults by vm.importResults.collectAsState()
     // Recomputed whenever install states change.
     val free = remember(states, custom) { vm.freeBytes() }
     val used = remember(states, custom) { vm.usedBytes() }
@@ -63,7 +67,7 @@ fun ModelsScreen(vm: AppViewModel) {
 
         ModelKind.entries.forEach { kind ->
             val specs = ModelCatalog.all.filter { it.kind == kind }
-            val active = when (kind) { ModelKind.LLM -> s.llmId; ModelKind.EMBEDDING -> s.embedId; ModelKind.STT -> s.sttId; ModelKind.TTS -> s.ttsVoiceId; ModelKind.SPEAKER -> "" }
+            val active = when (kind) { ModelKind.LLM -> s.llmId; ModelKind.EMBEDDING -> s.embedId; ModelKind.STT -> s.sttId; ModelKind.TTS -> s.ttsVoiceId; ModelKind.SPEAKER, ModelKind.WAKE -> "" }
             SectionCard(kind.label) {
                 Muted(kind.purpose)
                 specs.forEach { spec ->
@@ -83,10 +87,10 @@ fun ModelsScreen(vm: AppViewModel) {
                         }
                         is InstallState.Installed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill("Installed and verified", Good)
-                            if (kind != ModelKind.SPEAKER && specs.count { (states[it.id] is InstallState.Installed) } + custom.count { it.kind == kind } > 1) {
+                            if (kind != ModelKind.SPEAKER && kind != ModelKind.WAKE && specs.count { (states[it.id] is InstallState.Installed) } + custom.count { it.kind == kind } > 1) {
                                 if (active == spec.id) Pill("In use") else TextButton(onClick = { vm.updateSettings { x -> when (kind) {
                                     ModelKind.LLM -> x.copy(llmId = spec.id); ModelKind.EMBEDDING -> x.copy(embedId = spec.id); ModelKind.STT -> x.copy(sttId = spec.id)
-                                    ModelKind.TTS -> x.copy(ttsVoiceId = spec.id); ModelKind.SPEAKER -> x } } }) { Text("Use this") }
+                                    ModelKind.TTS -> x.copy(ttsVoiceId = spec.id); ModelKind.SPEAKER, ModelKind.WAKE -> x } } }) { Text("Use this") }
                             }
                             TextButton(onClick = { deleting = spec.id }) { Text("Remove") }
                         }
@@ -111,8 +115,17 @@ fun ModelsScreen(vm: AppViewModel) {
             }
         }
 
-        SectionCard("Install without internet") {
-            Muted("Models can be copied from a computer over USB with the install-models script in the project. After copying, press the button to verify and install them.")
+        SectionCard("Install from files already on this phone") {
+            Muted("If the models were downloaded on the phone itself (scripts/phone.sh in Termux puts them in Download/DeepranjanAI), choose that folder. " +
+                "Every file is checked against its published SHA-256 before it is used. The folder is not changed.")
+            if (importing) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Muted("Copying and verifying. The large model takes a few minutes; keep the app open.", Modifier.padding(top = 6.dp))
+            } else FilledTonalButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.padding(top = 6.dp).testTag("import-folder")) { Text("Install from a folder") }
+            importResults.forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+            Spacer(Modifier.height(10.dp))
+            Muted("Copied from a computer over USB with the install-models script instead? Then:")
             OutlinedButton(onClick = { vm.importPushed() }, modifier = Modifier.padding(top = 6.dp)) { Text("Install copied files") }
         }
         Spacer(Modifier.height(16.dp))

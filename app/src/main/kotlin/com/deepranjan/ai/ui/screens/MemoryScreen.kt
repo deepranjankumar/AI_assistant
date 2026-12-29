@@ -83,7 +83,7 @@ fun MemoryScreen(vm: AppViewModel) {
         }
         ExtendedFloatingActionButton(
             onClick = { editing = MemoryItem(kind = MemoryKind.OTHER, text = "", source = Source.USER, createdAt = LocalDateTime.now()) },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Remember") })
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp), icon = { Icon(Icons.Outlined.Add, "Remember something") }, text = { Text("Remember") })
     }
     editing?.let { m -> MemoryEditor(m, onDismiss = { editing = null },
         onSave = { if (it.id == 0L) vm.addMemory(it.kind, it.text) else vm.updateMemory(it); editing = null; if (query.isNotBlank()) vm.searchMemory(query) },

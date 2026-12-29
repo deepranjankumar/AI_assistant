@@ -37,6 +37,7 @@ because no other offline Hindi phonemiser was available for the Piper voices.
 | EmbeddingGemma 2 (GGUF Q8) | `ggml-org/embeddinggemma-2-GGUF` (Google) | Apache-2.0 | |
 | Whisper small, Hindi fine-tune | `vasista22/whisper-hindi-small` (IIT Madras Speech Lab), converted to ggml Q5_1 | Apache-2.0 | Downloaded from a public copy whose SHA-256 equals this project's own conversion |
 | Whisper large-v3-turbo (ggml Q5) | `ggerganov/whisper.cpp` (OpenAI) | MIT | |
+| Whisper tiny (ggml Q8) | `ggerganov/whisper.cpp` (OpenAI) | MIT | Wake-word check only |
 | Silero VAD v6.2.0 (ggml) | `ggml-org/whisper-vad` | MIT | Shipped inside the APK (0.9 MB) |
 | Piper Hindi voices Pratham, Priyamvada | sherpa-onnx `tts-models` release | Voice training data **CC BY-NC-SA 4.0** | Non-commercial use |
 | pyannote segmentation 3.0 (ONNX) | sherpa-onnx release | MIT | Optional |

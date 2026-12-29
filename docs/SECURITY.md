@@ -5,8 +5,10 @@
 1. Your data stays on the phone. There is no server, account, analytics or telemetry.
 2. AI runs on the phone. No cloud AI and no external API is called.
 3. What is stored is encrypted at rest.
-4. The microphone is used only when you start it, and it is visible while it is on.
-5. The assistant acts only on its own records.
+4. The microphone is used only when you start it or switch on "Hey Deep", and it is visible while it is on.
+5. The assistant acts on its own records. It acts outside them (a call, a message reply, an email)
+   only if you switch that on, only on your explicit command, and never sends anything in your
+   name without reading it back and hearing yes.
 
 The rest of this document says how each is enforced, how it was checked, and where the limits are.
 
@@ -71,7 +73,18 @@ Android's cloud backup and device-to-device transfer are switched off for this a
   Stop button is shown, and Android shows its own microphone indicator.
 - Recording runs as a foreground service of type "microphone", which Android does not allow to
   start from the background.
-- There is no wake word and no background listening.
+- **The assistant sheet** (opened by the phone's assistant gesture, a headset button or the
+  quick-settings tile) records one request while it is on screen and stops when it closes or
+  leaves the screen. It is a normal foreground screen, so Android's microphone indicator shows.
+  On a locked phone it asks for the unlock first unless "Allow on the lock screen" is on.
+- **"Hey Deep" is off unless you switch it on** (Settings > Phone actions). While it is on, a
+  foreground service keeps the microphone open: a notification with a Stop button stays visible
+  and Android shows its microphone indicator. Sound is examined in memory in 20 ms pieces and
+  discarded; nothing is written to storage, and nothing but the request that follows the wake
+  words is ever transcribed in full. Android does not let this service start by itself: after a
+  restart the app shows a notification asking to be opened.
+- The listener gives the microphone up at once when you press the microphone button or start a
+  meeting recording, and it does not listen while the assistant is speaking.
 
 Recording people without their knowledge may be illegal where you are. The consent step is a
 reminder, not a legal safeguard.
@@ -86,8 +99,8 @@ imported.
 
 ## What the assistant can do
 
-It reads and writes its own database. It has no permission and no code to send messages, make
-calls, access contacts, make payments or act in other apps.
+It reads and writes its own database. It cannot make payments. Acting on the phone is a separate,
+optional part, described under "Phone actions" below.
 
 | Done at once (you asked explicitly) | Asked first |
 |---|---|
@@ -99,6 +112,48 @@ calls, access contacts, make payments or act in other apps.
 Model output is never presented as fact: reports say they come from an automatic transcript,
 decision support separates confirmed information, your assumptions and AI suggestions, AI-written
 lessons and recommendations are labelled, and memory items carry their source.
+
+## Phone actions
+
+Off by default. Each part needs the master switch (Settings > Phone actions) and its own Android
+permission, which you grant and can take back at any time.
+
+| Action | Permission | What the app reads | What leaves the app, and how |
+|---|---|---|---|
+| "Call papa" | Contacts, Phone | Contact names, numbers and email addresses, read when needed and never stored | A call placed through the phone's own calling app |
+| "Read my last message", "analyse my last message" | Notification access | Notifications of WhatsApp and WhatsApp Business only: sender and text. Kept in memory, not on disk | Nothing |
+| "Reply him ..." | Notification access | As above | The reply text, through that notification's own reply box. WhatsApp sends it, exactly as if you had typed it there |
+| "Mail Verma ji that ..." | Contacts | The contact's email address | A filled-in email opened in your mail app. **You** press Send |
+
+Rules that are enforced in code, not left to a model:
+
+- Only a command recognised by fixed rules ("call ...", "... ko call karo", "reply ...", "mail
+  ...") triggers an action. The language model cannot decide to call or send; it only words a
+  draft. "Remind me to call the bank at 4" and "bank ko call karna hai" are planning and never
+  place a call.
+- **A message is sent only after its exact text has been shown and read back and you have said
+  yes.** Any other answer changes the draft or cancels. No answer cancels. A yes that comes more
+  than three minutes later does nothing.
+- A call is placed without a question only when the name clearly matches exactly one contact.
+  Two similar contacts, or a name that only roughly fits, are asked about. "Ask before every call"
+  makes it always ask.
+- Email is never sent by the app.
+- The app still makes no network connection of its own for any of this; the network isolation
+  test counts its traffic and it must be zero.
+
+Limits you should know:
+
+- Notification access is a broad Android permission: technically it lets an app see every
+  notification on the phone. This app looks only at the two WhatsApp packages and ignores the rest
+  (`MessageInbox.accept`), but Android cannot restrict the permission itself to them.
+- A message you ask about becomes part of the chat history, which is stored encrypted like the
+  rest of your data. Messages you do not ask about are never stored.
+- A reply can be sent only while the message's notification is still on the phone. Once you have
+  opened WhatsApp and the notification is gone, the assistant says so and sends nothing.
+- A wrongly recognised name could call the wrong person. That is why unclear names are asked
+  about; switch on "Ask before every call" if you want the question every time.
+- With "Hey Deep" on, anyone near the phone who says the wake words can give commands, as with any
+  voice assistant. They still cannot get a message sent without a yes.
 
 ## Deleting your data
 

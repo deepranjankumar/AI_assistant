@@ -127,6 +127,38 @@ Greedy decoding with temperature fallback switched off. With fallback on, a wind
 poorly is re-decoded with random sampling, which for Hindi produced fluent nonsense ("उछक handheld
 Tight"). A plain best-effort transcript is safer than an invented one.
 
+## Wake words ("Hey Deep")
+
+Two approaches were measured on the laptop with the three offline Hindi voices saying "हे दीप"
+alone and followed by requests, at three speaking rates, against real Hindi read speech (FLEURS)
+as "other speech". Synthetic voices are clean and consistent, so these numbers compare approaches;
+they do not predict a real voice in a real room.
+
+| Approach | Wake words caught | False wake-ups on other speech |
+|---|---|---|
+| Open-vocabulary keyword spotter (sherpa-onnx zipformer, GigaSpeech, 3.3 M parameters), best of six threshold settings | 66 of 108 (61%) | 4 in 44 minutes |
+| Same, more spellings of the phrase, lower thresholds | 37 of 54 at best | up to 40 in 23 minutes |
+| **Whisper tiny on the first 2.4 s of each utterance, compared by sound** (chosen) | **54 of 54** | 1 to 2 of about 120 utterance starts passed this first check |
+| ... followed by the main speech model and `WakeDecision` (the whole chain) | right action for **49 of 54** | **0** in 12.3 minutes |
+
+Why the keyword spotter failed: it is an English model, and it follows English pronunciation of
+"deep" too closely to accept the Hindi voices' "दीप" reliably, while lowering its threshold let
+ordinary speech through. Whisper tiny hears the phrase but spells it freely ("He Deep", "Head
+deep", "hédip", "HD"), which is why the comparison is by sound (`WakeGate`), with the expected
+spelling given as a hint.
+
+The five misses in the whole chain were all the main speech model mishearing the *request* from a
+synthetic voice ("कॉल" as "कौन" or "कार") or dropping the wake words before a non-phone request, not
+the wake words being missed.
+
+Cost: one check of about 65 ms (laptop, 2 threads) per utterance start, nothing during silence,
+44 MB on disk. Phone timing and battery use are not measured; the acceptance run reports the time
+per check on the phone.
+
+Reproduce: `tools/speech-eval/make_wake_audio.py`, then the real-model test
+`wakeWordsAreCaughtAndOtherSpeechIsIgnored`; the rejected approach with
+`tools/speech-eval/eval_wakeword_kws.py`.
+
 ## Hindi voice
 
 The phone's own offline Hindi voice (Google Speech Services) is preferred when installed: it is

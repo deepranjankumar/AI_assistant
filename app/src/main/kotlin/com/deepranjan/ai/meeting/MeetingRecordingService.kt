@@ -1,5 +1,6 @@
 package com.deepranjan.ai.meeting
 
+import com.deepranjan.ai.voice.MicArbiter
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -93,6 +94,7 @@ class MeetingRecordingService : Service() {
         val started = LocalDateTime.now()
         val startTick = SystemClock.elapsedRealtime()
         var error: String? = null
+        MicArbiter.claim()                  // the wake-word listener lets go of the microphone first
         val rec = AudioRecord(MediaRecorder.AudioSource.MIC, Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
             maxOf(AudioRecord.getMinBufferSize(Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), Audio.SAMPLE_RATE * 2))
         try {
@@ -125,6 +127,7 @@ class MeetingRecordingService : Service() {
         } finally {
             runCatching { rec.stop() }
             rec.release()
+            MicArbiter.release()
             val minutes = Duration.ofMillis(SystemClock.elapsedRealtime() - startTick).toMinutes().toInt().coerceAtLeast(1)
             val hasAudio = file.isFile && file.length() > 1024
             graph.repo.meeting(meetingId)?.let { m ->

@@ -1,5 +1,6 @@
 package com.deepranjan.ai.ui.screens
 
+import com.deepranjan.ai.data.peopleMap
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -85,6 +86,10 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
 
     val notifyPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val contactsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val callPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    var personSpoken by remember { mutableStateOf("") }
+    var personContact by remember { mutableStateOf("") }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) { pendingUri = uri; backupMode = "export" } }
     val openDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { pendingUri = uri; backupMode = "import" } }
     LaunchedEffect(Unit) { vm.refreshTts() }
@@ -134,13 +139,76 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Picker("Processor threads", if (s.threads == 0) "Automatic" else s.threads.toString(), listOf(0, 2, 3, 4, 6, 8), { if (it == 0) "Automatic" else it.toString() }) { n -> vm.updateSettings { it.copy(threads = n) } }
             Picker("Context size", "${s.contextSize} tokens", listOf(2048, 4096, 8192), { "$it tokens" }) { n -> vm.updateSettings { it.copy(contextSize = n) } }
             Picker("Memory use", s.memoryMode.label, MemoryMode.entries.toList(), { it.label }) { m -> vm.updateSettings { it.copy(memoryMode = m) } }
-            Picker("Unload model after", "${s.idleUnloadSeconds} s idle", listOf(30, 90, 300, 900), { "$it s idle" }) { n -> vm.updateSettings { it.copy(idleUnloadSeconds = n) } }
+            Picker("Unload model after", "${s.idleUnloadSeconds} s idle", listOf(60, 300, 900), { "$it s idle" }) { n -> vm.updateSettings { it.copy(idleUnloadSeconds = n) } }
             Muted("More threads are not always faster on a phone and use more battery. Tuning measures each option on this phone and keeps the best one.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { vm.tune() }) { Text("Tune for this phone") }
                 OutlinedButton(onClick = { vm.runBenchmark() }) { Text("Measure speed") }
             }
             benchmark?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
+        }
+
+        SectionCard("Phone actions") {
+            val wake by vm.wake.collectAsState()
+            val contactsOk = remember(tick) { vm.contactsAllowed() }
+            val callsOk = remember(tick) { vm.callsAllowed() }
+            val messagesOk = remember(tick) { vm.messagesAllowed() }
+            val micOk = remember(tick) { ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+            Muted("Lets the assistant act on the phone when you tell it to: \"call papa\", \"read my last message\", \"reply him that I will come at five\", " +
+                "\"analyse my last message\", \"mail Verma ji that the quotation comes on Friday\". A reply is read back and sent only after you say yes. " +
+                "Email is opened filled in, for you to send. The app itself still sends nothing over the internet: WhatsApp, the phone and your mail app do the sending.")
+            Toggle("Allow phone actions", null, s.phoneActions) { v -> vm.updateSettings { it.copy(phoneActions = v) } }
+            if (s.phoneActions) {
+                StatusLine(contactsOk, if (contactsOk) "Contacts: allowed (to find people by name)" else "Contacts: not allowed yet", if (contactsOk) null else "Allow") { contactsPerm.launch(Manifest.permission.READ_CONTACTS) }
+                StatusLine(callsOk, if (callsOk) "Phone calls: allowed" else "Phone calls: not allowed yet", if (callsOk) null else "Allow") { callPerm.launch(Manifest.permission.CALL_PHONE) }
+                StatusLine(messagesOk, if (messagesOk) "Messages: notification access is on" else "Messages: notification access is off (needed to read and answer WhatsApp messages)", if (messagesOk) "Change" else "Open") {
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                }
+                Muted("Notification access is granted on a system screen: find Deepranjan AI in the list and switch it on. Only messages from WhatsApp and WhatsApp Business are looked at, and only in memory.")
+                Toggle("Ask before every call", "Off: a name that clearly matches one contact is called at once. Unclear names are always asked about.", s.askBeforeCalling) { v -> vm.updateSettings { it.copy(askBeforeCalling = v) } }
+
+                Spacer(Modifier.height(8.dp))
+                Text("What you call people", style = MaterialTheme.typography.titleSmall)
+                Muted("If you say \"papa\" but the contact is saved under another name, add it here. The assistant also learns this when it asks you.")
+                s.peopleMap().forEach { (spoken, contact) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("\"$spoken\" is $contact", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = { vm.removePerson(spoken) }) { Text("Remove") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(personSpoken, { personSpoken = it }, label = { Text("I say") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(personContact, { personContact = it }, label = { Text("Contact name") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                TextButton(onClick = { vm.addPerson(personSpoken, personContact); personSpoken = ""; personContact = "" }, enabled = personSpoken.isNotBlank() && personContact.isNotBlank()) { Text("Add") }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text("Talk to it like the phone's assistant", style = MaterialTheme.typography.titleSmall)
+            val isAssistant = remember(tick) { vm.isDefaultAssistant() }
+            Muted("Make Deepranjan AI the phone's assistant app. Then the phone's assistant gesture, usually press and hold the power button or a swipe from a bottom corner " +
+                "(the phone's gesture settings say which), opens it listening. You speak, it acts and answers, and it closes. The microphone is on only for those seconds.")
+            StatusLine(isAssistant, if (isAssistant) "Deepranjan AI is the phone's assistant app" else "Another app is the phone's assistant", if (isAssistant) "Change" else "Choose") {
+                runCatching { ctx.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } }
+            }
+            Muted("On the system screen choose \"Digital assistant app\" and pick Deepranjan AI. There is also an \"Ask Deep\" tile you can add to the quick settings, and a headset's voice button opens it too.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { ctx.startActivity(com.deepranjan.ai.assist.AssistActivity.intent(ctx)) }) { Text("Try it now") }
+            }
+            Toggle("Allow on the lock screen", "Off: on a locked phone it asks you to unlock first. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }
+
+            Spacer(Modifier.height(8.dp))
+            Text("Hands-free (optional)", style = MaterialTheme.typography.titleSmall)
+            Toggle("Listen for \"Hey Deep\"", "Keeps the microphone open in the background, with a notification that stays visible. Sound is checked in memory and not recorded. " +
+                "It uses noticeably more battery, and Android pauses it after a restart until you open the app.", s.wakeWord) { v ->
+                if (v && !micOk) micPerm.launch(Manifest.permission.RECORD_AUDIO) else vm.setWakeWord(v)
+            }
+            if (s.wakeWord || wake.running) {
+                StatusLine(wake.running, if (wake.running) "Listening: ${wake.status}" else "Not listening: ${wake.status}", if (wake.running) null else "Start") { vm.setWakeWord(true) }
+                if (wake.lastHeard.isNotBlank()) Muted("Last heard: ${wake.lastHeard}")
+                Muted("Since it started: ${wake.wakes} wake-up(s) out of ${wake.checks} sounds checked.")
+            }
+            TextButton(onClick = { tick++ }) { Text("Check permissions again") }
         }
 
         SectionCard("Reliability of briefings and reminders") {

@@ -6,23 +6,26 @@ Every result here says where it ran. Three places are possible:
 |---|---|
 | **Laptop** | The development machine: x86-64 Linux, JVM. Real logic, and for the AI tests the real models through the app's own native code compiled for x86-64. Not Android hardware. |
 | **Emulator** | Android 17 system image (x86-64) in the Android emulator. A real Android system; not the phone's processor. |
+| **ARM emulation** | The app's native AI code compiled with the Android compiler for the phone's processor type (arm64 with SVE2) and run on the laptop under a user-mode ARM CPU emulator. The phone's instruction set; not Android, and not the phone. |
 | **Phone** | The Nothing Phone (2a) Plus. |
 
 ## Summary
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **63 passed**, 0 failed |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **18 passed**, 0 failed |
+| Core logic (`:core:test`) | Laptop | **77 passed**, 0 failed |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **36 passed**, 0 failed |
 | Speech output parsing (`:engine:test`) | Laptop | **1 passed** |
-| Real models through the native bridge (`:engine:test` with models) | Laptop | **12 passed**, 0 failed |
+| Real models through the native bridge (`:engine:test` with models) | Laptop | **15 passed**, 0 failed |
 | Android build: debug APK (arm64 + x86-64), release APK (arm64, signed) | Laptop | **Builds** |
+| Production models on the phone's processor type (`scripts/arm64-check.sh`) | ARM emulation | **6 of 6 checks passed** |
 | On-device suite (`DeviceTest`) | Emulator (Android 17, x86-64) | **9 passed**, 0 failed |
+| Acceptance run (`scripts/acceptance.sh --emulator`) | Emulator (Android 17, x86-64) | **Completes with exit code 0 and no failure** (22 report lines; the device suite inside it 9 of 9); see below for how it was run |
 | Anything | **Phone** | **Not run. No physical device was available.** |
 
 ## What each suite covers
 
-### Core logic: 63 tests, laptop
+### Core logic: 77 tests, laptop
 
 | Area | Examples of what is checked |
 |---|---|
@@ -38,8 +41,12 @@ Every result here says where it ran. Three places are possible:
 | Automation timing | Next trigger always in the future; missed briefing caught up after a restart, once; one-off reminder fires once even if late; repeating reminders roll forward without a backlog |
 | Encryption | Backup round-trip at chunk boundaries; no plaintext; wrong password, bit-flip, truncation, dropped chunk detected; recording stream readable up to the last complete chunk; reordering and wrong key yield nothing |
 | Audio | Speech regions become utterance-sized chunks; over-long speech cut at the quietest moment; loudness-based fallback |
+| Phone commands | "Call papa", "पापा को कॉल करो", "papa ko phone lagao" and ten more phrasings are a call; "Remind me to call the bank at 4", "bank ko call karna hai", "did papa call", "my phone is slow" and nine more are **not**; reply, read, analyse and email commands in three languages, with what to say kept in the script it was spoken in |
+| Names | "पापा", "father" and "dad" find "Papa"; "शर्मा जी" finds "Sharma Ji"; "deepak" finds "दीपक भैया"; two Amits are not guessed between; an unknown name matches nobody |
+| Yes and no | "ok", "हाँ", "भेज दो", "send it" are yes; "नहीं", "मत भेजो", "cancel" are no; "make it shorter" is neither |
+| Wake words | The first check goes by sound ("He Deep", "Head deep", "hédip", "HD" pass; "Hello, how are you" does not); the wake words are removed from what the speech model wrote however it spelled them; overheard talk is ignored unless it is an unmistakable phone command; the listener checks each utterance once, ignores clicks, and costs nothing in silence |
 
-### Android layer: 18 tests, laptop (Robolectric)
+### Android layer: 36 tests, laptop (Robolectric)
 
 These run the real application classes against Robolectric's simulation of the Android framework,
 with an unencrypted in-memory or file database (the SQLCipher library and the hardware keystore do
@@ -60,6 +67,20 @@ not exist on a JVM).
 | Network | Offline lock refuses everything; non-HTTPS and unknown hosts refused; no source file outside `NetworkGate` uses networking classes; no telemetry SDK in the build |
 | Models | Catalogue well-formed; a file with the wrong checksum is rejected and not left behind; an imported model is stored with its checksum and can be removed; an archive cannot write outside its folder; script manifest matches the app catalogue |
 | Settings | Survive a restart; privacy-preserving defaults |
+| Folder import | A folder handed over by the system's folder picker (a stand-in provider) is listed; a damaged model file in it is rejected; the folder itself is left untouched |
+| Phone actions are opt-in | With the switch off (the default) nothing is dialled, sent or opened |
+| Calling | A clear name is called in Hindi, English and Hinglish; planning sentences never place a call; two similar contacts are asked about; an unknown name is asked about once, remembered, and used afterwards; with "ask before every call" nothing is dialled before yes; a misheard sound in front of the name does not hide the contact |
+| Replying | The exact draft is shown and read back; nothing is sent before yes; any other answer changes the draft; "no" sends nothing; a second "ok" does not send twice; **a yes that comes more than three minutes later sends nothing**; with no instruction and no model it asks what to say instead of inventing a reply; the reply goes to the person named; a message whose notification is gone is not answered; a reply to a group message says it goes to the whole group |
+| Reading and analysing | The last message is read; without a model, analysis says so and shows the message; without notification access it explains what to allow |
+| Email | The address comes from the contact; the mail app receives recipient, subject and body; the answer says the user presses Send |
+| A spoken exchange | Button, request, draft read out, "ओके", sent, all by voice; silence after "Send it?" cancels and leaves no open question; endless change requests are cut off without sending |
+| Real notifications | A `MessagingStyle` chat notification is parsed into sender, text and conversation; group summaries and status lines are ignored; only allowed apps are kept; the reply travels in the notification's own reply box; a message is answered at most once, also when its notification is seen again or the messenger adds the user's own reply to it; a newer message in the same chat can be answered again |
+
+While adding these, a defect in the test setup itself was found and fixed: a background
+"heartbeat" job ran inside the unit tests with the real clock, which agreed with the tests' fixed
+date only on the day they were written. Background work in tests now uses the fixed test time, and
+the whole suite was re-run with that date moved by a week to confirm nothing else depends on the
+day (one failure, a hard-coded expected date in a test, unrelated to the clock).
 
 ### Real models: laptop
 
@@ -69,7 +90,7 @@ large-v3-turbo Q5, Silero VAD. 4 threads, 4096 context.
 
 | Test | Result |
 |---|---|
-| 10 commands in Hindi, English and Hinglish to the right action, date and time | 10/10 correct; all 10 confirmations in Hindi |
+| 10 commands in Hindi, English and Hinglish to the right action, date and time | 10/10 correct. On average 60 tokens written per command, and 364 of the 421 prompt tokens were already held from the previous request (see "Reply time" below) |
 | Answer from saved information; admit when something is not saved | Stated "45 days"; refused to invent a phone number |
 | Hinglish meeting transcript to English report | Both decisions, three action items with owners (Rakesh, Amit) and deadlines, the risk; nothing invented |
 | Meeting several times longer than the context window | Summarised in parts, within the limit |
@@ -81,11 +102,48 @@ large-v3-turbo Q5, Silero VAD. 4 threads, 4096 context.
 | Language chosen between Hindi and English only | English sample "en", Hindi sample "hi" (never Urdu) |
 | Spoken command, audio to planned item | "परसों सुबह दस बजे डॉक्टर..." became a task on the right date at 10:00 |
 | Recorded meeting to report, end to end (audio, speech detection, transcription, report) | Six utterances transcribed; report has the dispatch decision, rate card and deposit actions, and the risk |
+| "Hey Deep": 54 synthetic utterances through the app's listener, Whisper tiny, the Hindi speech model and the command rules | Noticed 54 of 54; right action for 49 of 54; first check 67 ms. On 12.3 minutes of other speech: 115 utterance starts checked, 1 passed the first check, 0 passed both |
+| A chat reply written by the model | Told what to say: "Kal shaam 5 baje" (Latin letters for a Hinglish message, the stated time kept); Hindi message: "आठ बजे तक आ जाऊँगा"; no instruction: "Ok", with no invented time; "make it 6 instead of 5" applied |
+| A message analysed; an email drafted | Analysis names the Rs 45,000, the held dispatch, urgency high, gist in Hindi, and suggests no promise to pay; the email says only "The quotation will come on Friday" with subject, greeting and signature |
+
+**Reply time.** On a phone, reading the prompt costs about as much per token as writing the answer,
+so the command prompt was arranged around that. The fixed instructions come first and are read once
+(the model keeps them between requests); the date, time and the sentence come last. Before, the
+current time stood near the top, so the whole prompt of about 400 tokens was read again whenever
+the minute had changed. The model also no longer writes the Hindi confirmation (that sentence comes
+from a fixed template anyway), and it is loaded when the Assistant screen opens, not when the first
+request is sent. Measured on the laptop over the ten commands: about 57 new prompt tokens and 60
+written tokens per command. How many seconds that is on the phone is for the acceptance run to
+measure.
 
 Model accuracy measurements (word error rates, retrieval scores, model comparison) are in
 [MODEL_SELECTION.md](MODEL_SELECTION.md). Speaker separation on the two-voice synthetic meeting
 found both speakers and attributed 99.2% of speaking time correctly
 (`tools/speech-eval/eval_diarization.py`, laptop, Python binding of the same library and models).
+
+## The phone's processor type, under ARM emulation
+
+Every other AI test here executes x86-64 code. The phone executes ARM code, and on an ARMv9
+processor such as the Dimensity 7350 Pro the app selects the SVE2 variant of the compute kernels
+(`libggml-cpu-android_armv9.0_1.so`). `scripts/arm64-check.sh` compiles the same sources with the
+Android NDK for exactly that instruction set (`armv8.6-a+dotprod+fp16+i8mm+sve2`) and runs the
+**production models** through them under `qemu-aarch64 -cpu cortex-a710`, comparing against the
+laptop's own results.
+
+| Check | Result |
+|---|---|
+| The ARM kernels the phone would select are the ones in use | Passed: NEON, FP16, int8 matrix multiply, SVE (128-bit), dot product |
+| Gemma 4 E2B: the continuation of a fixed prompt on ARM matches x86 | Passed: first 12 words identical |
+| Gemma 4 E2B on ARM: four commands to valid JSON with the right action | Passed: 4 of 4 |
+| EmbeddingGemma 2: ARM vectors equal x86 vectors; cross-language search ranks correctly | Passed: cosine 0.9999 on all four |
+| Hindi-tuned Whisper on ARM: three spoken commands | Passed: all three word-perfect |
+| Speech detection and long-audio decoding on ARM match x86 | Passed: same segments at the same times; text 91.5% identical (small numeric differences between processor types change a few words) |
+
+What this does and does not show. It shows the ARM code computes the right answers with the real
+models, which nothing else here does. It says **nothing about speed, memory or heat** (a command
+took about 150 seconds under emulation), it runs static command-line builds of the engine, not the
+APK's own libraries inside Android, and an emulated Cortex-A710 is a stand-in for the phone's
+cores, not the same silicon. Full output: `tools/arm64-check/results/arm64_check.md`.
 
 ## On an Android 17 emulator
 
@@ -128,8 +186,65 @@ What the emulator run found and what was done about it:
 | Speech recognition crashed (segmentation fault in whisper.cpp's audio pre-processing) | Emulator artifact, as far as can be determined | The faulting instruction reads 8 bytes on a real processor; the software-emulated CPU reads 16, running past a buffer that Android places against a guard page. The same code and audio are clean under AddressSanitizer on real hardware. Auto-vectorisation is now off for whisper.cpp on x86-64 Android only (an ABI used solely by emulators). The arm64 build is unchanged. This cannot be fully confirmed without the phone. |
 | "App starts" test failed after the dashboard had appeared | Test defect | The test tapped the text "Tasks", which matched both the bottom tab and the closed side menu. Fixed in the test. |
 
-Not covered on the emulator: the microphone (the emulator had no audio input), text-to-speech,
-meeting recording, speaker separation, and model download.
+### The acceptance run on the emulator
+
+`scripts/acceptance.sh --emulator` was then run from start to finish against the same emulator,
+started the way `scripts/phone.sh test` starts it on the phone: no JDK and no Android SDK on the
+path, only adb, with prebuilt APKs. It installs the app, hands it stand-in models (SmolLM2 135M,
+Whisper tiny, and Whisper tiny again as the real wake-word model, whose checksum the app verifies),
+runs every on-device check, measures cold start, forces deep idle, kills the process, scans for
+crashes and writes the report.
+
+Result of the final run, with the finished code: **the script ends with exit code 0 and the report
+says READY; nothing failed.** (On an emulator the report judges only whether each path works, not
+speed.)
+
+| Check | Result on the emulator |
+|---|---|
+| Models installed and verified by the app | Passed, including the wake-word model against its published checksum |
+| Language model tuned (2, 3, 4, 6 threads measured, best kept) | Ran; 6 threads chosen |
+| Assistant request through the language model | Ran; a record was created |
+| Speech recognition through the app | Correct on the English clip |
+| Meeting: encrypted recording to report by the background worker | Report ready |
+| Microphone and meeting recording service | Passed: 5 s recorded with the notification visible; file encrypted on disk and decrypts to audio |
+| Briefing and reminder delivered by system alarms | Passed: 3 s and 1 s after their time |
+| Every screen opens (ten sections and the model manager) | Passed |
+| Network isolation with models installed | Passed: 0 bytes sent, 0 received |
+| Opens as the phone's assistant | Ran: with the app set as digital assistant, the system's "show assistant" request opened the listening sheet, it stayed up, and closed by itself when nobody spoke. The previous assistant setting was restored |
+| Calling a contact by name, dry run | Passed: a contact created for the check was found through Android's contacts and its number came out; nothing was dialled |
+| Messages: read, draft, send only after yes | Ran: the real notification listener saw a chat notification; it was read; a reply was drafted; **nothing went out before "yes"; after it exactly the shown text was delivered through the notification's reply box**; notification access was switched off again |
+| "Hey Deep" | Ran: a recorded "Hey Deep, call papa" was noticed; three recordings of other speech caused no wake-up; the listening service started with its notification and stopped cleanly |
+| Memory released after use | Ran: 376 MB with the stand-in model loaded, 153 MB after release |
+| Device suite (encryption, encrypted database, native libraries, alarms, isolation, backup, app start, models in app) | Passed, 9 of 9 |
+| Cold start, three times | Measured (38 s under software emulation; meaningless as a speed) |
+| Reminder while the device is forced into deep idle | Passed: delivered, data intact |
+| Reminder after the app's process is killed | Passed: the process was killed (confirmed by its process id), the reminder was delivered, data intact |
+| Crash scan of the device log | Passed: no crash, no "not responding" |
+
+How this result was obtained, exactly: the final complete run went through every check above and
+then stopped in the process-kill step because of a defect in the script itself (next table). The
+defect was fixed and the script was run again from the recovery stage onward (deep idle, process
+kill, crash scan, report) against the same device and the same report; that is the run that ended
+with exit code 0. An earlier complete run, before the phone-action checks existed, had gone from
+the first line to the last without stopping. After the notification parser was changed one last
+time, the call and message checks were run once more with the final build
+(both passed).
+
+What these runs found and what was done about it:
+
+| Finding | Kind | Action |
+|---|---|---|
+| "Every screen opens" timed out on the sixth screen | Test defect, and a small real gap | The test looked for the label of an "add" button, which Android hides from accessibility lookups on that kind of button. Screens now carry an identifying tag, and the four "add" buttons got a spoken label for screen readers, which they lacked |
+| A failed device-suite result never reached the report, which said READY | Script defect | A `;` in the sentence ended the command on the device. Values are now quoted |
+| The "process killed" check did not kill the process | Script defect | `am kill` only removes a process Android already considers idle. The script now retries, then uses `am stop-app`, and says in the report if the process could not be killed. Checked by hand: the process ends, its 20 alarm entries remain, and the app is not marked force-stopped |
+| The assistant-and-isolation device test failed once a model was installed | Test defect | It required the exact wording of the rule-based parser; with a (tiny) model installed the model words the answer. It now checks that a record was created; command accuracy is judged in the acceptance run |
+| The script stopped in the process-kill step | Script defect | After a successful kill there is no process id to read; the script's strict error handling took that as a failure. Fixed, with the same guard added to two similar lines (one of them on the phone-only aeroplane-mode path, which cannot be run here) |
+| The assistant key (`KEYCODE_ASSIST`) did nothing on this emulator image | Property of the image | The image has no system UI that handles the key. The system's own "show assistant" request opened the sheet, which is the path the key leads to on a phone. Whether the phone's button is wired to the assistant is a phone setting and is checked by the run on the phone |
+
+Not covered on the emulator: a live voice through the microphone (the emulator records silence),
+text-to-speech (no Hindi voice there), speaker separation, model download inside the app, and any
+judgement of speed or of the quality of what the models say (the stand-ins cannot understand
+commands).
 
 
 ## Not verified
@@ -138,11 +253,11 @@ These could not be checked without the phone. They are the things to look at fir
 
 | Item | Why it matters | How to check |
 |---|---|---|
-| The app on the phone's ARM processor at all | Everything ran on x86-64 (laptop and emulator). The arm64 libraries compile, are packaged with all their dependencies, are aligned for 16 KB pages and export every entry point (checked statically), but have never executed. | INSTALL.md first-run checklist, steps 1-6 |
-| Speed of the language model on the Dimensity 7350 Pro | Decides whether replies take seconds or minutes | Settings > AI > Measure speed |
+| The app's own arm64 libraries inside Android | The same sources compute correctly as ARM code under emulation (above), and the APK's arm64 libraries are packaged with all their dependencies, aligned for 16 KB pages and export every entry point (checked statically). But the APK itself has only ever been installed as x86-64; its arm64 build has never run. | `scripts/acceptance.sh` |
+| Speed of the language model on the Dimensity 7350 Pro | Decides whether replies take seconds or minutes | `scripts/acceptance.sh` measures and tunes it; or Settings > AI > Tune for this phone |
 | Memory on 8 GB | The model may be reloaded often, or the app killed, if RAM is short | Use the app for a while; `adb shell dumpsys meminfo com.deepranjan.ai` |
 | Heat and battery during long transcription | A one-hour meeting is a long, CPU-heavy job | Record a long meeting while charging |
-| Microphone capture, end-of-speech detection | Never ran with a real microphone | Checklist steps 7-8 |
+| Microphone capture, end-of-speech detection | The recording service and the listener ran on the emulator, whose microphone delivers silence. Never ran with real sound | The acceptance run records five seconds; then just speak to it |
 | Speech accuracy with a real voice in a real room | Measured only on read speech and synthetic voices | Use it; see TROUBLESHOOTING.md |
 | The phone's own offline Hindi voice, and the bundled voice through the phone's speaker | Voice selection logic is untested on a device | Settings > Voice > Test voice |
 | Speaker separation inside the Android app | Verified only through the Python binding of the same library | Install the optional models, record two people |
@@ -151,7 +266,14 @@ These could not be checked without the phone. They are the things to look at fir
 | Model download inside the app | The download code was not exercised against the real servers from a device (the laptop script was) | Download one small model with offline lock off |
 | Backup restore through the screen | The suite verifies that a backup opens and its database is readable; the restore button itself (replace data, restart) was not exercised | Create a backup, delete data, restore |
 | Windows scripts (`.ps1`) | Checked for syntax with PowerShell's parser, never executed (development was on Linux) | Run them |
-| Screens beyond the dashboard and task list | Only those two are opened by an automated test; the others compile and their logic is tested, but nobody has looked at them | Use the app |
+| How the screens look | All ten sections and the model manager are opened by the acceptance run, on the emulator too, but its screenshots are blank there (no graphics card), so nobody has seen them drawn | The run on the phone saves a screenshot of each |
+| Which button or gesture opens the assistant on the Nothing Phone | Setting the app as the digital assistant and the system's "show assistant" request work on the emulator. How Nothing OS maps the power button or a gesture to the assistant was not checked | Settings > Phone actions > Choose; then try the gesture |
+| A real call | The acceptance run resolves a spoken name to the right number and stops there, on purpose. `TelecomManager.placeCall` itself has not run | Say "call" and the name of someone who will not mind |
+| Real WhatsApp notifications | The listener, the parsing and the reply path are proven with a notification built like a messenger's. WhatsApp's own notifications (their titles for groups, several unread chats, business accounts) were not available to test | Ask it to read and answer a real message; check what it shows before saying yes |
+| "Hey Deep" with a real voice | Measured only with synthetic voices on the laptop, and with a recording on the emulator. Recognition of your voice, false wake-ups from a television or other people, and battery use are unknown | Switch it on for a day; Settings shows what it last heard and how often it woke |
+| Android's "restricted settings" step | An app installed from a file may have notification access greyed out until "Allow restricted settings" is chosen in the app's info page. Not seen on the emulator (adb installs are exempt) | PHONE.md, step 6 |
+| `scripts/phone.sh` inside Termux | Syntax-checked; its status and error paths were run in a simulated environment; package installation, the storage prompt, the installer and wireless-debugging pairing have not been executed | PHONE.md |
+| "Install from a folder" with Android's real folder picker | Unit-tested against a stand-in provider only | PHONE.md, step 4 |
 
 ## Running the tests
 

@@ -1,5 +1,8 @@
 package com.deepranjan.ai.ui
 
+import com.deepranjan.ai.voice.WakeWordService
+import com.deepranjan.ai.data.withPerson
+import com.deepranjan.ai.data.withoutPerson
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -116,6 +119,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             busy.value = true; partial.value = ""
             try {
                 val reply = g.assistant.handle(text, viaVoice) { partial.value = it }
+                awaitingAnswer.value = reply.needsConfirmation
                 if (settings.value.speakReplies) speak(reply.speechHi)
             } catch (e: Exception) {
                 toast("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
@@ -147,6 +151,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Called when the Assistant screen opens, so the model is loaded before the first request. */
+    fun warmUpAssistant() { if (!busy.value) viewModelScope.launch(Dispatchers.Default) { g.assistant.warmUp() } }
 
     fun stopListening() = g.recorder.stop()
 
@@ -280,6 +287,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(block: (AppSettings) -> AppSettings) = launch { g.settings.update(block); g.scheduler.scheduleAll() }
 
+    // ------------------------------------------------------------------ phone actions and "Hey Deep"
+
+    val wake: StateFlow<WakeWordService.State> = WakeWordService.state
+    /** True while the assistant's last answer was a question ("Send it?"), so the screen can offer Yes and No. */
+    val awaitingAnswer = MutableStateFlow(false)
+
+    fun setWakeWord(on: Boolean) = launch {
+        val ctx = getApplication<Application>()
+        if (on) {
+            WakeWordService.blocker(ctx, g)?.let { toast(it); return@launch }
+            g.settings.update { it.copy(wakeWord = true) }
+            WakeWordService.start(ctx)
+        } else {
+            g.settings.update { it.copy(wakeWord = false) }
+            WakeWordService.stop(ctx)
+        }
+    }
+
+    /** Called whenever the app comes to the screen: the only moment Android allows the listener to (re)start. */
+    fun resumeWakeWord() = launch {
+        val ctx = getApplication<Application>()
+        if (g.settings.get().wakeWord && !WakeWordService.state.value.running && WakeWordService.blocker(ctx, g) == null) WakeWordService.start(ctx)
+    }
+
+    fun addPerson(spoken: String, contact: String) = launch { if (spoken.isNotBlank() && contact.isNotBlank()) g.settings.update { it.withPerson(spoken, contact) } }
+    fun removePerson(spoken: String) = launch { g.settings.update { it.withoutPerson(spoken) } }
+    /** Whether this app is the one the phone's assistant gesture opens. */
+    fun isDefaultAssistant(): Boolean {
+        val ctx = getApplication<Application>()
+        val rm = ctx.getSystemService(android.app.role.RoleManager::class.java)
+        return runCatching { rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) }.getOrDefault(false) ||
+            android.provider.Settings.Secure.getString(ctx.contentResolver, "assistant").orEmpty().startsWith(ctx.packageName + "/")
+    }
+    fun contactsAllowed() = g.deviceAgent.contacts.allowed()
+    fun callsAllowed() = g.deviceAgent.dialer.allowed()
+    fun messagesAllowed() = g.deviceAgent.messages.allowed()
+
     fun download(spec: ModelSpec) {
         if (settings.value.offlineLock) { toast("Offline lock is on. Turn it off in Settings > Privacy to download."); return }
         g.models.download(spec, settings.value.wifiOnlyDownloads)
@@ -288,6 +332,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteModel(id: String) = launch { g.ai.release(); g.models.delete(id) }
     fun importModel(uri: Uri, kind: ModelKind) = launch { toast("Importing..."); toast(g.models.importFromUri(uri, kind)) }
     fun importPushed() = launch { g.models.importPushedFiles().forEach { toast(it) } }
+    private val _importing = MutableStateFlow(false)
+    /** True while a picked folder is being copied and verified (several minutes for the large models). */
+    val importing: StateFlow<Boolean> = _importing
+    val importResults = MutableStateFlow<List<String>>(emptyList())
+    fun importFolder(uri: Uri) {
+        if (_importing.value) return
+        _importing.value = true; importResults.value = emptyList()
+        viewModelScope.launch(Dispatchers.IO) {
+            try { importResults.value = g.models.importFromFolder(uri) } catch (e: Exception) { importResults.value = listOf("Import failed: ${e.message}") } finally { _importing.value = false }
+        }
+    }
     fun freeBytes() = g.models.freeBytes()
     fun usedBytes() = g.models.usedBytes()
 

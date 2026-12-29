@@ -1,5 +1,24 @@
 package com.deepranjan.ai
 
+import com.deepranjan.ai.assist.AssistActivity
+import org.junit.Assert.assertNull
+import com.deepranjan.ai.agent.AndroidContacts
+import com.deepranjan.ai.agent.MessageInbox
+import com.deepranjan.ai.agent.MessageListener
+import com.deepranjan.ai.agent.PhoneDialer
+import com.deepranjan.ai.core.agent.DeviceCommand
+import com.deepranjan.ai.core.agent.DeviceCommandParser
+import com.deepranjan.ai.core.agent.NameMatcher
+import com.deepranjan.ai.core.agent.WakeCapture
+import com.deepranjan.ai.core.agent.WakeDecision
+import com.deepranjan.ai.core.agent.WakeGate
+import com.deepranjan.ai.engine.WhisperModel
+import com.deepranjan.ai.voice.WakeWordService
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationManager
@@ -356,32 +375,46 @@ class AcceptanceTest {
     @Test fun j_everyScreenOpens() = R.step("screens", "Every screen opens") {
         grant(Manifest.permission.POST_NOTIFICATIONS)
         val shots = File(R.dir, "screens").apply { mkdirs() }
-        // A text that only that screen shows.
-        val screens = listOf("dashboard" to "TODAY'S PRIORITIES", "assistant" to "Message", "planner" to "SCHEDULE", "tasks" to "Commitments",
-            "meetings" to "MEETING MODE", "memory" to "Remember", "projects" to "Project", "reports" to "LAST 7 DAYS", "goals" to "Goal", "settings" to "DAILY SCHEDULE")
+        val routes = listOf("dashboard", "assistant", "planner", "tasks", "meetings", "memory", "projects", "reports", "goals", "settings")
         val opened = ArrayList<String>()
+        var blank = 0
         fun shot(name: String) = runCatching {
             InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { bmp ->
+                // A display that cannot be captured (an emulator without a graphics card) gives an all-black picture.
+                val probe = (1..9).map { bmp.getPixel(bmp.width * it / 10, bmp.height * it / 10) }
+                if (probe.all { it == probe[0] }) blank++
                 FileOutputStream(File(shots, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
             }
         }
+        /** What is on the screen right now, for the report when a screen does not appear. */
+        fun visibleText() = runCatching {
+            compose.onAllNodes(SemanticsMatcher("has text") { it.config.contains(SemanticsProperties.Text) })
+                .fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text].map { t -> t.text } }.filter { it.isNotBlank() }.take(12).joinToString(" | ")
+        }.getOrDefault("")
+        fun waitFor(what: String, timeoutMs: Long, condition: () -> Boolean) {
+            try { compose.waitUntil(timeoutMs) { runCatching(condition).getOrDefault(false) } }
+            catch (e: Throwable) { throw AssertionError("$what did not appear within ${timeoutMs / 1000} s. Opened so far: $opened. On screen: ${visibleText()}") }
+        }
         ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(120_000) { compose.onAllNodesWithText("TODAY'S PRIORITIES").fetchSemanticsNodes().isNotEmpty() }
-            screens.forEachIndexed { i, (route, marker) ->
+            waitFor("The dashboard", 120_000) { compose.onAllNodesWithTag("screen-dashboard").fetchSemanticsNodes().isNotEmpty() }
+            routes.forEachIndexed { i, route ->
                 compose.onNodeWithTag("menu").performClick()
-                compose.waitUntil(30_000) { runCatching { compose.onNodeWithTag("drawer-$route").fetchSemanticsNode(); true }.getOrDefault(false) }
+                waitFor("The menu entry for '$route'", 30_000) { compose.onNodeWithTag("drawer-$route").assertIsDisplayed(); true }
                 compose.onNodeWithTag("drawer-$route").performClick()
-                compose.waitUntil(60_000) { compose.onAllNodesWithText(marker).fetchSemanticsNodes().isNotEmpty() }
+                waitFor("The '$route' screen", 60_000) { compose.onAllNodesWithTag("screen-$route").fetchSemanticsNodes().isNotEmpty() }
                 compose.waitForIdle()
                 shot("%02d-%s".format(i + 1, route)); opened += route
             }
-            // From Settings into the model manager, and the evening review from the dashboard.
-            compose.onAllNodesWithText("AI models: install, replace, remove")[0].performClick()
-            compose.waitUntil(60_000) { compose.onAllNodesWithText("STORAGE").fetchSemanticsNodes().isNotEmpty() }
+            // From Settings into the model manager.
+            compose.onAllNodesWithText("AI models: install, replace, remove")[0].performScrollTo().performClick()
+            waitFor("The 'models' screen", 60_000) { compose.onAllNodesWithTag("screen-models").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
             shot("11-models"); opened += "models"
         }
         assertEquals(11, opened.size)
-        R.record("screens", "Every screen opens", "pass", "Opened ${opened.joinToString(", ")}; a screenshot of each is in the report folder.", mapOf("count" to opened.size))
+        R.record("screens", "Every screen opens", "pass", "Opened ${opened.joinToString(", ")}. " +
+            (if (blank >= opened.size) "Screenshots are blank: this device's display cannot be captured (normal on an emulator without a graphics card)."
+            else "A screenshot of each is in the report folder."), mapOf("count" to opened.size, "blank_screenshots" to blank))
     }
 
     @Test fun k_nothingLeavesTheDevice() = R.step("isolation", "Network isolation with all models installed") {
@@ -408,6 +441,266 @@ class AcceptanceTest {
                 "With the language model loaded the app uses $loaded MB; after release $released MB. Thermal status at the end of the run: ${pm.currentThermalStatus} (0 = none, 3 = severe).",
                 mapOf("pss_loaded_mb" to loaded, "pss_released_mb" to released, "thermal_end" to pm.currentThermalStatus))
             assertTrue("models were not released: $loaded MB -> $released MB", ok)
+        }
+    }
+
+    // ------------------------------------------------------------------ phone actions and "Hey Deep"
+
+    private fun shell(cmd: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)).use { it.readBytes().toString(Charsets.UTF_8) }
+
+    /** A dialler that only writes down what would have been called. The acceptance run never places a real call. */
+    private class RecordingDialer : PhoneDialer {
+        val dialled = ArrayList<String>()
+        override fun allowed() = true
+        override fun call(number: String): Boolean { dialled += number; return true }
+    }
+
+    @Test fun m_callingByName() = R.step("calls", "Calling a contact by name (dry run, nothing is dialled)") {
+        grant(Manifest.permission.READ_CONTACTS)
+        runBlocking {
+            val agent = graph.deviceAgent
+            val realDialer = agent.dialer
+            val before = graph.settings.get()
+            val recorder = RecordingDialer()
+            var added: String? = null
+            try {
+                var contacts = agent.contacts.all().filter { it.phones.isNotEmpty() }
+                if (contacts.isEmpty() && !phone) {
+                    // An emulator has no contacts: add one for the duration of the check.
+                    shell("content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:")
+                    val id = Regex("_id=(\\d+)").findAll(shell("content query --uri content://com.android.contacts/raw_contacts --projection _id")).lastOrNull()?.groupValues?.get(1)
+                    assertNotNull("could not create a test contact", id)
+                    shell("content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$id --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Papa")
+                    shell("content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$id --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:5550100")
+                    added = id
+                    delay(1500)
+                    agent.contacts = AndroidContacts(app)          // a fresh reader, without the 30-second cache
+                    contacts = agent.contacts.all().filter { it.phones.isNotEmpty() }
+                }
+                if (contacts.isEmpty()) {
+                    R.record("calls", "Calling a contact by name (dry run, nothing is dialled)", "info", "There are no contacts with a phone number on this device, so there was nothing to look up.")
+                    return@runBlocking
+                }
+                // A contact whose name no other contact resembles, so the answer is unambiguous.
+                val target = contacts.firstOrNull { c -> NameMatcher.unique(NameMatcher.rank(c.name, contacts))?.contact == c } ?: contacts.first()
+                agent.dialer = recorder
+                graph.settings.update { it.copy(phoneActions = true, askBeforeCalling = false) }
+                val t = seconds { runBlocking { graph.assistant.handle("call ${target.name}", viaVoice = false) } }
+                val ok = recorder.dialled == listOf(target.phones.first())
+                val canCall = app.checkSelfPermission(Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                val telephony = app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY)
+                R.record("calls", "Calling a contact by name (dry run, nothing is dialled)", if (ok) "pass" else "fail",
+                    "${contacts.size} contact(s) with a number can be found by name. \"call <a contact>\" resolved to the right number in ${r1(t)} s; the call itself was not placed. " +
+                        "Permission to place calls: ${if (canCall) "granted" else "not granted yet (Settings > Phone actions)"}. This device can make calls: $telephony.",
+                    mapOf("contacts" to contacts.size, "resolved" to ok, "call_permission" to canCall, "telephony" to telephony))
+                assertTrue("the spoken name did not lead to that contact's number", ok)
+            } finally {
+                agent.dialer = realDialer
+                graph.settings.update { it.copy(phoneActions = before.phoneActions, askBeforeCalling = before.askBeforeCalling) }
+                agent.cancelPending()
+                added?.let { shell("content delete --uri content://com.android.contacts/raw_contacts --where _id=$it"); agent.contacts = AndroidContacts(app) }
+            }
+        }
+    }
+
+    @Test fun n_messageIsReadAndAnsweredOnlyAfterYes() = R.step("messages", "Messages: read, draft a reply, send only after yes") {
+        grant(Manifest.permission.POST_NOTIFICATIONS)
+        val component = "${app.packageName}/${MessageListener::class.java.name}"
+        val hadAccess = MessageInbox.allowed()
+        val before = runBlocking { graph.settings.get() }
+        val nm = app.getSystemService(NotificationManager::class.java)
+        var received: String? = null
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) { received = android.app.RemoteInput.getResultsFromIntent(i)?.getCharSequence("reply_text")?.toString() }
+        }
+        try {
+            // Notification access is what the user grants on a system screen; here it is switched on for the check and put back.
+            if (!hadAccess) shell("cmd notification allow_listener $component")
+            runBlocking {
+                var waited = 0
+                while (!MessageInbox.allowed() && waited < 50) { delay(200); waited++ }
+                assertTrue("notification access could not be switched on", MessageInbox.allowed())
+                // A stand-in chat message, posted by this app and built exactly like a messenger's: a conversation with a reply box.
+                graph.settings.update { it.copy(phoneActions = true, messageApps = it.messageApps + "," + app.packageName) }
+                delay(500)
+                androidx.core.content.ContextCompat.registerReceiver(app, receiver, android.content.IntentFilter("com.deepranjan.ai.ACCEPTANCE_REPLY"), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+                val reply = android.app.PendingIntent.getBroadcast(app, 7200, android.content.Intent("com.deepranjan.ai.ACCEPTANCE_REPLY").setPackage(app.packageName),
+                    android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+                val sender = android.app.Person.Builder().setName("Acceptance Sharma").build()
+                val style = android.app.Notification.MessagingStyle(android.app.Person.Builder().setName("Me").build())
+                    .addMessage("Kal ki meeting kitne baje rakhni hai?", System.currentTimeMillis(), sender)
+                val note = android.app.Notification.Builder(app, Notifications.CH_REMINDER).setSmallIcon(android.R.drawable.stat_notify_chat).setStyle(style)
+                    .addAction(android.app.Notification.Action.Builder(null, "Reply", reply).addRemoteInput(android.app.RemoteInput.Builder("reply_text").build()).build()).build()
+                nm.notify(7200, note)
+                waited = 0
+                while (graph.deviceAgent.messages.recent().none { it.sender == "Acceptance Sharma" } && waited < 50) { delay(200); waited++ }
+                val seen = graph.deviceAgent.messages.recent().firstOrNull { it.sender == "Acceptance Sharma" }
+                assertNotNull("the message notification was not seen by the app", seen)
+
+                val read = graph.assistant.handle("read my last message", viaVoice = false)
+                assertTrue(read.text, read.text.contains("Acceptance Sharma") && read.text.contains("kitne baje"))
+
+                var draftSeconds = 0.0
+                lateinit var asked: com.deepranjan.ai.ai.AssistantReply
+                draftSeconds = seconds { asked = runBlocking { graph.assistant.handle("reply him that kal shaam 5 baje", viaVoice = false) } }
+                assertTrue("it must ask before sending: ${asked.text}", asked.needsConfirmation)
+                delay(1500)
+                assertNull("nothing may be sent before the yes", received)
+                val draft = Regex("My reply on [^:]*:\\s*\"(.*?)\"\\s*Send it", RegexOption.DOT_MATCHES_ALL).find(asked.text)?.groupValues?.get(1).orEmpty()
+
+                val sent = graph.assistant.handle("yes", viaVoice = false)
+                waited = 0
+                while (received == null && waited < 50) { delay(200); waited++ }
+                assertTrue("the approved reply did not arrive: ${sent.text}", received != null && received == draft && draft.isNotBlank())
+                val sensible = draft.contains("5") || draft.contains("paanch", true) || draft.contains("पाँच")
+                R.record("messages", "Messages: read, draft a reply, send only after yes",
+                    when { !phone -> "info"; !sensible -> "fail"; draftSeconds <= 20 -> "pass"; else -> "slow" },
+                    "A chat notification was read, a reply was drafted in ${r1(draftSeconds)} s (\"${draft.take(80)}\"), nothing was sent until \"yes\", " +
+                        "and after it exactly that text went out through the notification's reply box. " + (if (hadAccess) "Notification access was already on." else "Notification access was switched on for this check and off again."),
+                    mapOf("draft_s" to r1(draftSeconds), "draft" to draft, "delivered" to received.orEmpty(), "had_access" to hadAccess))
+                if (phone) assertTrue("the reply does not say what was asked: $draft", sensible)
+            }
+        } finally {
+            nm.cancel(7200)
+            runCatching { app.unregisterReceiver(receiver) }
+            runBlocking { graph.settings.update { it.copy(phoneActions = before.phoneActions, messageApps = before.messageApps) } }
+            graph.deviceAgent.cancelPending()
+            if (!hadAccess) shell("cmd notification disallow_listener $component")
+        }
+    }
+
+    @Test fun o_heyDeep() = R.step("wake", "\"Hey Deep\": heard, other speech ignored, listener runs") {
+        grant(Manifest.permission.RECORD_AUDIO); grant(Manifest.permission.POST_NOTIFICATIONS)
+        runBlocking {
+            val file = graph.models.primaryFile(WakeWordService.WAKE_MODEL_ID)
+            if (file == null) {
+                // Hands-free listening is optional; without its model there is nothing to check.
+                R.record("wake", "\"Hey Deep\": heard, other speech ignored, listener runs", "info",
+                    "Not checked: the optional \"Wake words\" model is not installed. It is needed only for hands-free \"Hey Deep\"; the assistant button works without it. " +
+                        "To include it: scripts/install-models.sh --only wake-tiny --push (or in the app, Settings > AI models), then run again.")
+                return@runBlocking
+            }
+            val tiny = WhisperModel.load(file)
+            var checkMs = 0L; var checks = 0
+            suspend fun listen(pcm: FloatArray): List<FloatArray> {
+                val capture = WakeCapture { head ->
+                    val t0 = System.nanoTime()
+                    val heard = tiny.transcribe(head, language = "en", threads = 2, shortAudio = true, prompt = WakeGate.PROMPT, maxTokens = 12).text
+                    checkMs += (System.nanoTime() - t0) / 1_000_000; checks++
+                    WakeGate.matches(heard)
+                }
+                val out = ArrayList<FloatArray>(); var i = 0
+                while (i + 320 <= pcm.size) { capture.feed(pcm.copyOfRange(i, i + 320))?.let { out += it }; i += 320 }
+                return out
+            }
+            val wake = fixture("wake_call_papa_pratham.wav")
+            val other = listOfNotNull(fixture("cmd_meet_distributor_pratham.wav"), fixture("cmd_doctor_pratham.wav"), fixture("meeting.wav"))
+            assumeTrue("speech samples were not copied to the device", wake != null && other.isNotEmpty())
+            val caught: List<FloatArray>; var falseAlarms = 0
+            try {
+                caught = listen(Audio.readWav(wake!!))
+                for (f in other) falseAlarms += listen(Audio.readWav(f)).size
+            } finally { tiny.close() }
+            val perCheck = checkMs / checks.coerceAtLeast(1)
+            // With the production speech model the whole chain is checked: the request after the wake words must be understood.
+            var understood = "not checked on an emulator (the stand-in speech model does not know Hindi)"
+            var chainOk = true
+            if (phone && caught.isNotEmpty()) {
+                val heard = graph.ai.transcribeCommand(caught.first()).text
+                val d = WakeDecision.decide(heard, caught.first().size / 16000f)
+                val cmd = (d as? WakeDecision.Result.Request)?.let { DeviceCommandParser.parse(it.text) }
+                chainOk = cmd is DeviceCommand.Call
+                understood = "heard \"$heard\" -> ${if (chainOk) "call " + (cmd as DeviceCommand.Call).who else "not understood as the call it was"}"
+            }
+            // The listening service itself: starts from the open app, shows its notification, holds the microphone, stops.
+            var serviceOk = false; var serviceNote = ""
+            ActivityScenario.launch(MainActivity::class.java).use {
+                delay(1500)
+                WakeWordService.start(app)
+                var waited = 0
+                while (!WakeWordService.state.value.running && waited < 150) { delay(200); waited++ }
+                val running = WakeWordService.state.value.running
+                val shown = app.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == Notifications.ID_LISTENING }
+                delay(4000)
+                serviceNote = WakeWordService.state.value.status
+                WakeWordService.stop(app)
+                waited = 0
+                while (WakeWordService.state.value.running && waited < 50) { delay(200); waited++ }
+                serviceOk = running && shown && !WakeWordService.state.value.running
+            }
+            val ok = caught.size == 1 && falseAlarms == 0 && serviceOk && chainOk
+            R.record("wake", "\"Hey Deep\": heard, other speech ignored, listener runs",
+                when { !ok -> "fail"; !phone -> "info"; perCheck <= 700 -> "pass"; else -> "slow" },
+                "A recorded \"Hey Deep, call papa\" was ${if (caught.size == 1) "noticed" else "NOT noticed"}; ${other.size} recordings of other speech caused $falseAlarms false wake-up(s); " +
+                    "each check of an utterance start took $perCheck ms. Request after the wake words: $understood. " +
+                    "Listening service: ${if (serviceOk) "started with its notification visible and stopped cleanly" else "did NOT run correctly ($serviceNote)"}. " +
+                    "A live voice through the microphone is not part of this check: say \"Hey Deep\" yourself to try it.",
+                mapOf("noticed" to (caught.size == 1), "false_alarms" to falseAlarms, "check_ms" to perCheck, "service" to serviceOk, "chain" to chainOk))
+            assertTrue("wake words: noticed ${caught.size}, false alarms $falseAlarms, service $serviceOk ($serviceNote), chain $chainOk", ok)
+        }
+    }
+
+    @Test fun p_assistantButton() = R.step("assistant-button", "Opens as the phone's assistant (button or gesture)") {
+        grant(Manifest.permission.RECORD_AUDIO)
+        val role = "android.app.role.ASSISTANT"
+        val holders = shell("cmd role get-role-holders $role").trim()
+        val wasOurs = holders.split(';', '\n', ' ').any { it.trim() == app.packageName }
+        val title = "Opens as the phone's assistant (button or gesture)"
+        try {
+            runBlocking {
+                if (!wasOurs) shell("cmd role add-role-holder $role ${app.packageName}")
+                var waited = 0
+                while (!shell("cmd role get-role-holders $role").contains(app.packageName) && waited < 30) { delay(500); waited++ }
+                val holds = shell("cmd role get-role-holders $role").contains(app.packageName)
+                val pm = app.packageManager
+                val handlesAssist = pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_ASSIST), 0).any { it.activityInfo.packageName == app.packageName }
+                val handlesHeadset = pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND), 0).any { it.activityInfo.packageName == app.packageName }
+                if (!holds) {
+                    R.record("assistant-button", title, if (phone) "fail" else "info", "The app could not be made the phone's assistant app from here (${holders.ifBlank { "no holder" }}). Choose it by hand: Settings > Phone actions > Choose.")
+                    assertTrue("the assistant role could not be given to the app", !phone); return@runBlocking
+                }
+                delay(1500)
+                suspend fun opened(since: Long, seconds: Int): Boolean { var w = 0; while (AssistActivity.lastStarted < since && w < seconds * 5) { delay(200); w++ }; return AssistActivity.lastStarted >= since }
+                // 1. The assistant key, which is what a long press or the gesture sends on most phones.
+                var t0 = System.currentTimeMillis()
+                shell("input keyevent KEYCODE_ASSIST")
+                var how = "the assistant key"
+                var ok = opened(t0, if (phone) 10 else 40)
+                if (!ok) {
+                    // 2. Asking the system directly to show the assistant, which is what the gesture ends up doing.
+                    t0 = System.currentTimeMillis()
+                    shell("cmd voiceinteraction show")
+                    how = "the system's \"show assistant\" request (the assistant key itself did nothing on this device)"
+                    ok = opened(t0, if (phone) 10 else 40)
+                }
+                val ms = AssistActivity.lastStarted - t0
+                // It must stay up and listen (not flash and vanish when the system's session steps back), and then,
+                // with nobody speaking, close by itself.
+                var stayed = false; var closedAfter = -1
+                if (ok) {
+                    var w = 0
+                    while (!AssistActivity.showing && w < (if (phone) 25 else 300)) { delay(200); w++ }
+                    delay(2500)
+                    stayed = AssistActivity.showing
+                    w = 0
+                    while (AssistActivity.showing && w < (if (phone) 45 else 240)) { delay(1000); w++ }
+                    if (!AssistActivity.showing) closedAfter = w + 3
+                    ok = stayed && closedAfter >= 0
+                }
+                R.record("assistant-button", title, when { !ok -> "fail"; !phone -> "info"; ms <= 1500 -> "pass"; else -> "slow" },
+                    if (ok) "With the app set as the digital assistant, $how opened the listening sheet in $ms ms; it stayed up listening and, with nobody speaking, closed by itself after about $closedAfter s. Also registered for the assist action: $handlesAssist; for a headset's voice button: $handlesHeadset. " +
+                        (if (wasOurs) "The app already was the phone's assistant." else "The previous assistant (${holders.ifBlank { "none" }}) was put back afterwards: choose Deepranjan AI yourself in Settings > Phone actions.")
+                    else if (AssistActivity.lastStarted >= t0) "The listening sheet opened but ${if (!stayed) "did not stay on screen" else "did not close by itself"}."
+                    else "The app was set as the digital assistant, but neither the assistant key nor the system's request opened it.",
+                    mapOf("opened" to ok, "open_ms" to ms, "assist_action" to handlesAssist, "voice_command" to handlesHeadset, "was_default" to wasOurs))
+                assertTrue("the assistant sheet did not open, stay and close as it should", ok)
+            }
+        } finally {
+            if (!wasOurs) {
+                shell("cmd role remove-role-holder $role ${app.packageName}")
+                holders.split(';', '\n', ' ').map { it.trim() }.filter { it.isNotEmpty() && it != app.packageName }.forEach { shell("cmd role add-role-holder $role $it") }
+            }
         }
     }
 }

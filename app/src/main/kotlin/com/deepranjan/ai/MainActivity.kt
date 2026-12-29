@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.catchUpNow()
+        vm.resumeWakeWord()
     }
 
     companion object {

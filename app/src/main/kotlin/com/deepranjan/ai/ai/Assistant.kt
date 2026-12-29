@@ -1,5 +1,7 @@
 package com.deepranjan.ai.ai
 
+import com.deepranjan.ai.agent.DeviceAgent
+import com.deepranjan.ai.core.agent.WakePhrase
 import com.deepranjan.ai.core.assistant.IntentInterpreter
 import com.deepranjan.ai.core.assistant.IntentType
 import com.deepranjan.ai.core.assistant.ParsedIntent
@@ -39,8 +41,9 @@ data class AssistantReply(val text: String, val speechHi: String, val needsConfi
  *
  * Things the user explicitly asks for (add a task, set a reminder, remember a fact) are done at
  * once. Anything inferred or ambiguous (which task was meant, a fact the model deduced) is asked
- * about first. The assistant only ever changes its own records: it cannot send messages, spend
- * money or contact anyone.
+ * about first. Acting outside its own records (a call, a message reply, an email) is the job of
+ * [DeviceAgent], which acts only on an explicit command and never sends anything in the user's
+ * name before reading it back and hearing yes. It cannot spend money.
  */
 class Assistant(
     private val repo: Repository,
@@ -48,8 +51,25 @@ class Assistant(
     private val memory: MemoryIndex,
     private val planner: PlannerService,
     private val settings: SettingsStore,
+    private val agent: DeviceAgent? = null,
     private val onDataChanged: suspend () -> Unit
 ) {
+    /**
+     * Gets the language model ready before the first request: loads it and has it read the fixed
+     * command instructions, so that the user's first sentence is answered as fast as later ones.
+     * Called when the Assistant screen opens. Does nothing when no model is installed.
+     */
+    suspend fun warmUp() {
+        if (!ai.llmAvailable()) return
+        val name = settings.get().planner.userName
+        runCatching {
+            ai.withLlm("Getting ready") { llm ->
+                llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser("ok", LocalDateTime.now()))),
+                    maxTokens = 1, temperature = 0f))
+            }
+        }
+    }
+
     private sealed interface Pending {
         data class CompleteTask(val task: Task) : Pending
     }
@@ -58,7 +78,8 @@ class Assistant(
     private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
     suspend fun handle(text: String, viaVoice: Boolean, now: LocalDateTime = LocalDateTime.now(), onPartial: (String) -> Unit = {}): AssistantReply {
-        val said = text.trim()
+        // "Hey Deep, ..." is how the assistant is addressed; it is not part of the request.
+        val said = WakePhrase.strip(text.trim()).let { (had, rest) -> if (had && rest.isBlank()) "" else rest }
         if (said.isEmpty()) return AssistantReply("I did not catch anything.", "मुझे कुछ सुनाई नहीं दिया।")
         repo.addChat(true, said, "", now)
         val reply = try {
@@ -80,6 +101,11 @@ class Assistant(
         val nameHi = s.planner.userNameHi
         val source = if (viaVoice) Source.VOICE else Source.USER
 
+        // 0. Something to do on the phone itself (call, message, email), or the answer to a question about one.
+        if (agent != null && (agent.hasPending || pending == null)) {
+            agent.handle(said)?.let { return it }
+        }
+
         // 1. An open yes/no question from the previous turn.
         pending?.let { p ->
             pending = null
@@ -98,8 +124,8 @@ class Assistant(
         // 2. Understand the request: with the model when one is installed, by keywords otherwise.
         val intent: ParsedIntent = if (ai.llmAvailable()) {
             val out = ai.withLlm("Understanding") { llm ->
-                llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name, nameHi, now)), LlmMessage.user(said)),
-                    maxTokens = 220, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
+                llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser(said, now))),
+                    maxTokens = 160, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
             }
             IntentInterpreter.fromModelOutput(out, said, now) ?: RuleIntentParser.parse(said, now)
         } else RuleIntentParser.parse(said, now)

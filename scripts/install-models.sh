@@ -7,6 +7,10 @@
 #   scripts/install-models.sh --only ID ...   download specific models (ids are in tools/models.json)
 #   add --push                                also copy them to the connected phone
 #
+# On the phone itself (Termux, see scripts/phone.sh) the models are downloaded straight into
+# Download/DeepranjanAI on the phone, and --push hands them to the app through Termux's own
+# connection to the phone.
+#
 # After --push, open the app: Settings > AI models > "Install copied files". The app verifies the
 # checksums again before using anything.
 source "$(dirname "$0")/common.sh"
@@ -24,6 +28,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+if on_phone && [ -z "${MODELS_DIR:-}" ] && [ -d "$HOME/storage/downloads" ]; then MODELS_DIR="$HOME/storage/downloads/DeepranjanAI"; fi
 DEST="${MODELS_DIR:-$ROOT/models}"
 mkdir -p "$DEST"
 LIST=$(python3 - "$MODE" "${ONLY[@]:-}" <<'PY'
@@ -51,9 +56,19 @@ while read -r ID NAME URL SHA BYTES; do
 done <<< "$LIST"
 
 if [ "$PUSH" = "1" ]; then
-    find_sdk; adb_one
+    need_adb; adb_one
     TARGET="/sdcard/Android/data/$APP_ID/files/import"
-    if adb shell "ls $TARGET" >/dev/null 2>&1 && adb push "${FILES[0]}" "$TARGET/" >/dev/null 2>&1; then
+    if on_phone && [ "$DEST" = "$HOME/storage/downloads/DeepranjanAI" ]; then
+        # The files are already on this phone's storage: copy them there, without sending 3.7 GB through adb.
+        adb shell "mkdir -p $TARGET" >/dev/null 2>&1 || die "Could not reach the app's folder. Open the app once, then run this again."
+        for f in "${FILES[@]}"; do
+            n=$(basename "$f"); echo "push      $n"
+            adb shell "cp '/sdcard/Download/DeepranjanAI/$n' '$TARGET/$n'" || die "Could not copy $n into the app's folder."
+        done
+        : > "$DEST/.copied-to-app"
+        echo
+        echo "Copied. In the app: Settings > AI models > Install copied files."
+    elif adb shell "ls $TARGET" >/dev/null 2>&1 && adb push "${FILES[0]}" "$TARGET/" >/dev/null 2>&1; then
         for f in "${FILES[@]:1}"; do echo "push      $(basename "$f")"; adb push "$f" "$TARGET/"; done
         echo
         echo "Copied. On the phone: Settings > AI models > Install copied files."

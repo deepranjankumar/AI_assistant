@@ -182,26 +182,30 @@ fun AppRoot(vm: AppViewModel, requestedRoute: String?, onRouteConsumed: () -> Un
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 NavHost(nav, startDestination = "dashboard") {
-                    composable("dashboard") { DashboardScreen(vm, nav) }
-                    composable("assistant") { AssistantScreen(vm, nav) }
-                    composable("planner") { PlannerScreen(vm) }
-                    composable("tasks") { TasksScreen(vm) }
-                    composable("meetings") { MeetingsScreen(vm, nav) }
+                    composable("dashboard") { Tagged("dashboard") { DashboardScreen(vm, nav) } }
+                    composable("assistant") { Tagged("assistant") { AssistantScreen(vm, nav) } }
+                    composable("planner") { Tagged("planner") { PlannerScreen(vm) } }
+                    composable("tasks") { Tagged("tasks") { TasksScreen(vm) } }
+                    composable("meetings") { Tagged("meetings") { MeetingsScreen(vm, nav) } }
                     composable("meeting/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
                         MeetingDetailScreen(vm, e.arguments?.getLong("id") ?: 0)
                     }
-                    composable("memory") { MemoryScreen(vm) }
-                    composable("projects") { ProjectsScreen(vm) }
-                    composable("reports") { ReportsScreen(vm, nav) }
+                    composable("memory") { Tagged("memory") { MemoryScreen(vm) } }
+                    composable("projects") { Tagged("projects") { ProjectsScreen(vm) } }
+                    composable("reports") { Tagged("reports") { ReportsScreen(vm, nav) } }
                     composable("report/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
                         ReportDetailScreen(vm, e.arguments?.getLong("id") ?: 0)
                     }
-                    composable("goals") { GoalsScreen(vm) }
-                    composable("settings") { SettingsScreen(vm, nav) }
-                    composable("models") { ModelsScreen(vm) }
-                    composable("review") { ReviewScreen(vm, nav) }
+                    composable("goals") { Tagged("goals") { GoalsScreen(vm) } }
+                    composable("settings") { Tagged("settings") { SettingsScreen(vm, nav) } }
+                    composable("models") { Tagged("models") { ModelsScreen(vm) } }
+                    composable("review") { Tagged("review") { ReviewScreen(vm, nav) } }
                 }
             }
         }
     }
 }
+
+/** Marks which screen is showing, so the on-device acceptance run can confirm each one really opened. */
+@Composable
+private fun Tagged(route: String, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().testTag("screen-$route")) { content() }
