@@ -1,0 +1,528 @@
+[
+ {
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "file_gb": 1.28,
+  "threads": 4,
+  "ctx": 4096,
+  "load_s": 3.0,
+  "intent": {
+   "json_valid": "14/14",
+   "intent_correct": "14/14",
+   "date_correct": "4/7",
+   "time_correct": "4/4",
+   "hindi_confirmation": "7/14",
+   "rows": [
+    {
+     "utterance": "कल मुझे distributor से मिलना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Distributor\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"14:00\",\n  \"person\": \"Distributor\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Maine kaha ki kal distributor se milna hai.\"\n}",
+     "intent_ok": true,
+     "date_ok": true
+    },
+    {
+     "utterance": "Remind me to call the bank at 4 pm today.",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Call the bank\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"16:00\",\n  \"person\": \"bank\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Maine bank ko 4 baje rakhne ka reminder diya hai.\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "परसों सुबह दस बजे डॉक्टर के पास जाना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Doctor Appointment\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"10:00\",\n  \"person\": \"Doctor\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"सुबह दस बजे डॉक्टर के पास जाना है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false,
+     "time_ok": true
+    },
+    {
+     "utterance": "Kal shaam 6 baje Sharma ji ke saath meeting rakh do.",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Sharma ji\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"18:00\",\n  \"person\": \"Sharma ji\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Maine kal shaam 6 baj ke Sharma ji ke saath meeting rakh diya hai.\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "याद रखना कि मुझे सुबह की चाय बिना चीनी के पसंद है।",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Drink tea without sugar in the morning\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"08:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"नमस्ते, मैंने याद रखने के लिए सुझाव दिया है कि सुबह की चाय बिना चीनी की पसंद है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "GST return file kar diya hai, usko complete mark kar do.",
+     "raw": "{\n  \"intent\": \"complete_task\",\n  \"title\": \"Mark GST return as complete\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"17:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"GST return file kar diya hai, usko complete mark kar do.\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज मेरे कौन कौन से काम बाकी हैं?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Check remaining tasks\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"12:00\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"नमस्ते, मैंने आपके पूछे गए पूछताछ के बारे में समझ लिया है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ, क्या यह सही रहेगा?",
+     "raw": "{\n  \"intent\": \"decision_support\",\n  \"title\": \"Warehouse Lease Decision\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"12:00\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"नमस्ते, मैंने आपके बारे में एक नई वाहक किराये पर लेने की विचारों के बारे में पूछा है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "I want to reach 50 distributors by the end of next year.",
+     "raw": "{\n  \"intent\": \"add_goal\",\n  \"title\": \"Reach 50 Distributors\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"00:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Maine 50 distributors ka target set kar diya hai.\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "Friday ko supplier ka payment karna hai, bahut zaroori hai.",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Supplier Payment\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"17:00\",\n  \"person\": \"Supplier\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Maine Friday ko supplier ka payment karna hai, bahut zaroori hai.\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "What meetings do I have tomorrow?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Check upcoming meetings\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"09:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Maine aajkal aapke future meetings ki list check kar li hai.\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "अगले सोमवार को टीम के साथ sales review करना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Team Sales Review\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"09:00\",\n  \"person\": \"Team\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"सुनो, मैंने अगले सोमवार को टीम के साथ सैलिस रिव्यू का समय तय किया है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "Remember that Verma Traders gets 45 days credit.",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Verma Traders Credit Policy\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"24:00\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"नमस्ते, मैंने याद किया कि Verma Traders को 45 दिन का क्रेडिट मिलता है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज रात नौ बजे मुझे दवाई लेने की याद दिलाना।",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Take medicine at 9 PM tonight\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"21:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"नमस्ते, मैंने आपके लिए रात के 9 बजे दवाई लेने की याद दिलाई है।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    }
+   ]
+  },
+  "meeting": {
+   "facts_found": "11/11",
+   "missed": [],
+   "fabrications": [],
+   "seconds": 19.4,
+   "prompt_tokens": 417,
+   "prompt_tok_s": 215.6,
+   "raw": "{\n  \"objective\": \"Review Patna region sales performance, address stock delays, finalize dispatch schedule, and onboard new distributor Gupta Enterprises.\",\n  \"summary\": \"Sales in Patna dropped by 12% due to stock delays preventing timely dispatch. The team decided to fix dispatch days to Monday and Thursday. Logistics vendor Rakesh was asked to provide a new rate card by Friday. New distributor Gupta Enterprises has an agreement ready but is pending a security deposit of 2 lakh rupees. Amit is tasked with following up on this deposit by January 5th.\",\n  \"decisions\": [\n    \"Dispatch will be fixed to Monday and Thursday.\",\n    \"New rate card from logistics vendor must be received by Friday.\",\n    \"Gupta Enterprises will receive stock only after the security deposit is paid.\",\n    \"Amit to follow up on the deposit by January 5th.\"\n  ],\n  \"action_items\": [\n    {\n      \"task\": \"Logistics vendor to provide new rate card.\",\n      \"owner\": \"Rakesh\",\n      \"deadline\": \"Friday\"\n    },\n    {\n      \"task\": \"Follow up on security deposit for Gupta Enterprises.\",\n      \"owner\": \"Amit\",\n      \"deadline\": \"January 5th\"\n    }\n  ],\n  \"risks\": [\n    \"If the security deposit is delayed, the January sales target may be missed.\"\n  ],\n  \"follow_up\": [\n    \"Review meeting scheduled for next Mangalwar.\"\n  ]\n}"
+  },
+  "review": {
+   "facts_found": "7/7",
+   "missed": [],
+   "raw": "{\n  \"completed\": [\n    \"GST return filed\",\n    \"Meeting with Sharma ji held\"\n  ],\n  \"incomplete\": [\n    \"Warehouse audit not completed due to low staff\"\n  ],\n  \"new_commitments\": [\n    \"Send quotation to Verma Traders by Thursday\"\n  ],\n  \"problems\": [\n    \"Low staff count prevented full warehouse audit\"\n  ],\n  \"tomorrow_targets\": [\n    \"Complete warehouse audit\",\n    \"Visit bank\"\n  ]\n}"
+  },
+  "hindi": [
+   {
+    "prompt": "Tell Deepranjan good morning and that today he has 3 priorities: finish the warehouse audit, pay the supplier, and a 4 pm meeting with Sharma ji.",
+    "reply": "नमस्ते डीप्रानजन, आज आपके पास तीन प्राथमिकताएं हैं: वार्हेर स्टोअर एडिट का समाप्त करना, सप्लायर को भुगतान करना और शाम 4 बजे शर्मा जी के साथ एक मेटिंग।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Deepranjan asks: क्या मुझे आज bank जाना चाहिए या कल? Facts: the bank task is due tomorrow, today has two meetings and an overdue audit.",
+    "reply": "आज को भी बैंक जाना बेहतर है, क्योंकि कल की तैयारी और दो मीटिंग्स के कारण कल को बहुत ज्यादा तैयार रहना होगा।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Ask Deepranjan how his day was and what he accomplished today.",
+    "reply": "मैंने आज बहुत अच्छा दिन बिताया, क्योंकि मैंने एक महत्वपूर्ण मेटिंग का आयोजन किया और फिर एक बड़ा डिलीवरी के लिए तैयारी कर ली।",
+    "devanagari_ratio": 1.0
+   }
+  ],
+  "gen_tok_s": 18.2,
+  "rss_mb": 3058
+ },
+ {
+  "model": "gemma-4-E2B-it-Q4_K_M.gguf",
+  "file_gb": 3.11,
+  "threads": 4,
+  "ctx": 4096,
+  "load_s": 4.0,
+  "intent": {
+   "json_valid": "14/14",
+   "intent_correct": "13/14",
+   "date_correct": "5/7",
+   "time_correct": "4/4",
+   "hindi_confirmation": "12/14",
+   "rows": [
+    {
+     "utterance": "कल मुझे distributor से मिलना है।",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Meet distributor\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"\",\n  \"person\": \"distributor\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, कल आपको डिस्ट्रीब्यूटर से मिलना है।\"\n}",
+     "intent_ok": true,
+     "date_ok": true
+    },
+    {
+     "utterance": "Remind me to call the bank at 4 pm today.",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Call the bank\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"16:00\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, मैं आपको आज शाम 4 बजे बैंक कॉल करने की याद दिलाता हूँ।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "परसों सुबह दस बजे डॉक्टर के पास जाना है।",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Visit Doctor\",\n  \"date\": \"2026-12-31\",\n  \"time\": \"10:00\",\n  \"person\": \"Doctor\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, परसों सुबह दस बजे डॉक्टर के पास जाने का काम जोड़ दिया गया है।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "Kal shaam 6 baje Sharma ji ke saath meeting rakh do.",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Sharma ji\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"18:00\",\n  \"person\": \"Sharma ji\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, कल शाम 6 बजे शर्मा जी के साथ मीटिंग सेट कर दी है।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "याद रखना कि मुझे सुबह की चाय बिना चीनी के पसंद है।",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Tea preference\",\n  \"date\": \"\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, मैं याद रखूँगा कि आपको बिना चीनी की चाय पसंद है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "GST return file kar diya hai, usko complete mark kar do.",
+     "raw": "{\n  \"intent\": \"complete_task\",\n  \"title\": \"Complete GST return filing\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"GST return file karne ka kaam complete mark kar diya gaya hai.\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज मेरे कौन कौन से काम बाकी हैं?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"What are my pending tasks?\",\n  \"date\": \"\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"आपके बाकी काम क्या हैं, मैं चेक करता हूँ।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ, क्या यह सही रहेगा?",
+     "raw": "{\n  \"intent\": \"chat\",\n  \"title\": \"Warehouse rental consideration\",\n  \"date\": \"\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"क्या आप एक नया वेयरहाउस किराए पर लेने के बारे में सोच रहे हैं?\"\n}",
+     "intent_ok": false
+    },
+    {
+     "utterance": "I want to reach 50 distributors by the end of next year.",
+     "raw": "{\n  \"intent\": \"add_goal\",\n  \"title\": \"Reach 50 distributors\",\n  \"date\": \"2027-12-31\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"Deepranjan, aapka lakshya hai agle saal ke ant tak 50 distributors tak pahunchna.\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "Friday ko supplier ka payment karna hai, bahut zaroori hai.",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Pay supplier\",\n  \"date\": \"2026-12-25\",\n  \"time\": \"\",\n  \"person\": \"supplier\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"समझ गया, शुक्रवार को सप्लायर का भुगतान करना है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "What meetings do I have tomorrow?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Tomorrow's meetings\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"कल आपकी मीटिंग्स क्या हैं?\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "अगले सोमवार को टीम के साथ sales review करना है।",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Sales review with team\",\n  \"date\": \"2027-01-05\",\n  \"time\": \"\",\n  \"person\": \"team\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, अगले सोमवार को टीम के साथ सेल्स रिव्यू का टास्क जोड़ दिया गया है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "Remember that Verma Traders gets 45 days credit.",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Verma Traders credit terms\",\n  \"date\": \"\",\n  \"time\": \"\",\n  \"person\": \"Verma Traders\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, मैंने याद रख लिया है कि वर्मा ट्रेडर्स को 45 दिनों का क्रेडिट मिलता है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज रात नौ बजे मुझे दवाई लेने की याद दिलाना।",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Medicine reminder\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"21:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"ठीक है, मैं आपको आज रात नौ बजे दवाई लेने की याद दिला दूँगा।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    }
+   ]
+  },
+  "meeting": {
+   "facts_found": "11/11",
+   "missed": [],
+   "fabrications": [],
+   "seconds": 21.5,
+   "prompt_tokens": 386,
+   "prompt_tok_s": 417.9,
+   "raw": "{\n  \"objective\": \"Discuss Patna region sales and the onboarding of a new distributor.\",\n  \"summary\": \"Sales in Patna decreased by 12 percent last month due to stock delays from the warehouse. A decision was made to fix dispatch days to every Monday and Thursday. Regarding the new distributor, Gupta Enterprises, their agreement is ready but a security deposit of two lakh rupees is pending. It was decided that stock will only be given after the deposit is received. A follow-up for the deposit was assigned to Amit.\",\n  \"decisions\": [\n    \"Dispatch will be fixed for every Monday and Thursday.\",\n    \"Stock will only be given to Gupta Enterprises after the security deposit is received.\"\n  ],\n  \"action_items\": [\n    {\n      \"task\": \"Talk to the logistics vendor.\",\n      \"owner\": \"Speaker 3\",\n      \"deadline\": \"Not stated\"\n    },\n    {\n      \"task\": \"Send the new rate card.\",\n      \"owner\": \"Rakesh\",\n      \"deadline\": \"Friday\"\n    },\n    {\n      \"task\": \"Follow up on the security deposit for Gupta Enterprises.\",\n      \"owner\": \"Amit\",\n      \"deadline\": \"5 January\"\n    }\n  ],\n  \"risks\": [\n    \"If the deposit is late, the January target might be missed.\"\n  ],\n  \"follow_up\": [\n    \"Next review meeting scheduled for next Tuesday (Mangalwar).\"\n  ]\n}"
+  },
+  "review": {
+   "facts_found": "7/7",
+   "missed": [],
+   "raw": "{\n  \"completed\": [\n    \"GST return file done\",\n    \"Meeting with Sharma ji done\"\n  ],\n  \"incomplete\": [\n    \"Warehouse audit not complete\"\n  ],\n  \"new_commitments\": [\n    \"Send quotation to Verma Traders by Thursday\"\n  ],\n  \"problems\": [\n    \"Staff shortage for warehouse audit\"\n  ],\n  \"tomorrow_targets\": [\n    \"Finish audit first\",\n    \"Go to bank\"\n  ]\n}"
+  },
+  "hindi": [
+   {
+    "prompt": "Tell Deepranjan good morning and that today he has 3 priorities: finish the warehouse audit, pay the supplier, and a 4 pm meeting with Sharma ji.",
+    "reply": "सुप्रभात दीप्रंजन। आज आपकी तीन प्राथमिकताएं हैं। आपको वेयरहाउस ऑडिट खत्म करना है, सप्लायर को भुगतान करना है, और शाम को चार बजे शर्मा जी के साथ मीटिंग है।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Deepranjan asks: क्या मुझे आज bank जाना चाहिए या कल? Facts: the bank task is due tomorrow, today has two meetings and an overdue audit.",
+    "reply": "आपको आज बैंक जाना चाहिए। कल समय कम होगा। मीटिंग्स और ऑडिट के कारण आज जाना बेहतर है।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Ask Deepranjan how his day was and what he accomplished today.",
+    "reply": "दीप्रंजन, आपका दिन कैसा रहा? आज आपने क्या हासिल किया?",
+    "devanagari_ratio": 1.0
+   }
+  ],
+  "gen_tok_s": 15.2,
+  "rss_mb": 4552
+ },
+ {
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "file_gb": 2.74,
+  "threads": 4,
+  "ctx": 4096,
+  "load_s": 4.0,
+  "intent": {
+   "json_valid": "14/14",
+   "intent_correct": "14/14",
+   "date_correct": "4/7",
+   "time_correct": "4/4",
+   "hindi_confirmation": "14/14",
+   "rows": [
+    {
+     "utterance": "कल मुझे distributor से मिलना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Distributor\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"\",\n  \"person\": \"Distributor\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"डिस्ट्रीब्यूटर से मिलने की बात कल के लिए समझी गई।\"\n}",
+     "intent_ok": true,
+     "date_ok": true
+    },
+    {
+     "utterance": "Remind me to call the bank at 4 pm today.",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Call the bank\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"16:00\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"मैंने समझा कि आपको आज 4 बजे बैंक को कॉल करने की याद दिलाई जाए।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "परसों सुबह दस बजे डॉक्टर के पास जाना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Doctor Appointment\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"10:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"दीप्रान्जन, क्या आपका डॉक्टर के पास सुबह 10 बजे जाना है?\"\n}",
+     "intent_ok": true,
+     "date_ok": false,
+     "time_ok": true
+    },
+    {
+     "utterance": "Kal shaam 6 baje Sharma ji ke saath meeting rakh do.",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Sharma ji\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"18:00\",\n  \"person\": \"Sharma ji\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"शाम 6 बजे शर्मा जी के साथ मुलाकात रखनी है, सही है?\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "याद रखना कि मुझे सुबह की चाय बिना चीनी के पसंद है।",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Preference for tea without sugar\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"low\",\n  \"speech_hi\": \"मैंने यह याद किया कि आपको बिना चीनी की सुबह की चाय पसंद है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "GST return file kar diya hai, usko complete mark kar do.",
+     "raw": "{\n  \"intent\": \"complete_task\",\n  \"title\": \"Mark GST return as complete\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"जी, GST रिटर्न फाइल करने का काम पूरा कर दिया गया है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज मेरे कौन कौन से काम बाकी हैं?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Check pending tasks\",\n  \"date\": \"\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"दीप्रान्जन, क्या आप जानना चाहते हैं कि आज आपके कौन-कौन से काम बाकी हैं?\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ, क्या यह सही रहेगा?",
+     "raw": "{\n  \"intent\": \"decision_support\",\n  \"title\": \"Evaluate Warehouse Rental Idea\",\n  \"date\": \"\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"डिप्रांजन, क्या आप एक नए वारहसाउस किराये पर लेने की सोच रहे हैं और यह सही रहेगा या नहीं, जानना चाहते हैं?\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "I want to reach 50 distributors by the end of next year.",
+     "raw": "{\n  \"intent\": \"add_goal\",\n  \"title\": \"Reach 50 Distributors by End of Next Year\",\n  \"date\": \"2027-12-31\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"मैंने यह समझा कि आप अगले वर्ष के अंत तक 50 डистриब्यूटरों तक पहुंचने का लक्ष्य रखते हैं।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "Friday ko supplier ka payment karna hai, bahut zaroori hai.",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Pay supplier\",\n  \"date\": \"2026-12-31\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"शनिवार को आपकी सप्लायर का भुगतान करना है, जो बहुत जरूरी है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "What meetings do I have tomorrow?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Check tomorrow's meetings\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"क्या आप कल के मीटिंग्स के बारे में पूछ रहे हैं?\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "अगले सोमवार को टीम के साथ sales review करना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Sales Review with Team\",\n  \"date\": \"2027-01-05\",\n  \"time\": \"\",\n  \"person\": \"Team\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"अगले सोमवार को टीम के साथ सेल्स रिव्यू करने की योजना बनाई गई है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "Remember that Verma Traders gets 45 days credit.",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Verma Traders Credit Terms\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"मैंने यह याद रख लिया कि वर्मा ट्रेडर्स को 45 दिनों का क्रेडिट मिलता है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज रात नौ बजे मुझे दवाई लेने की याद दिलाना।",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Take medicine at 9 PM\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"21:00\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"दीप्रणजन, क्या आपकी रात 9 बजे दवाई लेने की याद दिलानी चाहिए?\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    }
+   ]
+  },
+  "meeting": {
+   "facts_found": "10/11",
+   "missed": [
+    "deadline: 5 January"
+   ],
+   "fabrications": [],
+   "seconds": 45.1,
+   "prompt_tokens": 417,
+   "prompt_tok_s": 70.3,
+   "raw": "{\n  \"objective\": \"Review Patna region sales performance, address stock delay issues, onboard new distributor Gupta Enterprises, and finalize logistics dispatch schedule.\",\n  \"summary\": \"The meeting addressed a 12% decline in Patna region sales due to warehouse stock delays. A decision was made to fix dispatch days to every Monday and Thursday. Logistics vendor Rakesh was tasked with sending a new rate card by Friday. Regarding the new distributor, Gupta Enterprises, their agreement is ready pending a 2 lakh rupee security deposit. The team decided to release stock only after the deposit is received. Amit was assigned to follow up on the deposit by January 5th, with a noted risk that a delay could miss January targets. The next review meeting is scheduled for next Tuesday.\",\n  \"decisions\": [\n    \"Dispatch will be fixed to every Monday and Thursday.\",\n    \"Stock will be released to Gupta Enterprises only after the security deposit is received.\",\n    \"Next review meeting scheduled for next Tuesday.\"\n  ],\n  \"action_items\": [\n    {\n      \"task\": \"Send new rate card to the team\",\n      \"owner\": \"Rakesh\",\n      \"deadline\": \"Friday\"\n    },\n    {\n      \"task\": \"Follow up on security deposit for Gupta Enterprises\",\n      \"owner\": \"Amit\",\n      \"deadline\": \"2026-01-05\"\n    }\n  ],\n  \"risks\": [\n    \"If the security deposit is received late, January sales targets may be missed.\"\n  ],\n  \"follow_up\": [\n    \"Next review meeting scheduled for next Tuesday.\"\n  ]\n}"
+  },
+  "review": {
+   "facts_found": "7/7",
+   "missed": [],
+   "raw": "{\n  \"completed\": [\n    \"Filed GST return\",\n    \"Met with Sharma ji\"\n  ],\n  \"incomplete\": [\n    \"Warehouse audit\"\n  ],\n  \"new_commitments\": [\n    \"Send quotation to Verma Traders by Thursday\"\n  ],\n  \"problems\": [\n    \"Low staff count for warehouse audit\"\n  ],\n  \"tomorrow_targets\": [\n    \"Complete warehouse audit\",\n    \"Visit bank\"\n  ]\n}"
+  },
+  "hindi": [
+   {
+    "prompt": "Tell Deepranjan good morning and that today he has 3 priorities: finish the warehouse audit, pay the supplier, and a 4 pm meeting with Sharma ji.",
+    "reply": "नमस्ते दीप्रजन, आपका सुबह की शुभकामना है। आज आपके तीन मुख्य काम हैं: वार्हाउस ऑडिट पूरा करना, सप्लायर को पेमेंट देना और शाम को 4 बजे शर्मा जी के साथ मीटिंग।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Deepranjan asks: क्या मुझे आज bank जाना चाहिए या कल? Facts: the bank task is due tomorrow, today has two meetings and an overdue audit.",
+    "reply": "आज दो मीटिंग्स और ऑडिट का डिलीवरी है तो बँक जाने के लिए कल ही बेहतर है। आप आज अपनी दो मीटिंग्स और ऑडिट पर फोकस करें।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Ask Deepranjan how his day was and what he accomplished today.",
+    "reply": "देवर, आपका दिन कैसा रहा? क्या आपको आज कोई बड़ी मीटिंग में सफलता मिली? बताइए, क्या आपने आज कुछ खास काम पूरा किया?",
+    "devanagari_ratio": 1.0
+   }
+  ],
+  "gen_tok_s": 8.8,
+  "rss_mb": 6560
+ },
+ {
+  "model": "gemma-3-4b-it-Q4_K_M.gguf",
+  "file_gb": 2.49,
+  "threads": 4,
+  "ctx": 4096,
+  "load_s": 4.1,
+  "intent": {
+   "json_valid": "14/14",
+   "intent_correct": "13/14",
+   "date_correct": "4/7",
+   "time_correct": "4/4",
+   "hindi_confirmation": "14/14",
+   "rows": [
+    {
+     "utterance": "कल मुझे distributor से मिलना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Distributor\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"Distributor\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"ठीक है, कल आप वितरक से मिलन करेंगे। (Thik hai, kal aap vitrakar se milan karenge.)\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "Remind me to call the bank at 4 pm today.",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Call the bank\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"16:00\",\n  \"person\": \"bank\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, आज शाम 4 बजे बैंक को कॉल करने की याद दिला दी जाएगी, डीपर्णजन।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "परसों सुबह दस बजे डॉक्टर के पास जाना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Appointment with Doctor\",\n  \"date\": \"2026-12-31\",\n  \"time\": \"10:00\",\n  \"person\": \"Doctor\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, Deepranjan, कल सुबह दस बजे डॉक्टर के अपॉइंटमेंट याद रहेगा।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "Kal shaam 6 baje Sharma ji ke saath meeting rakh do.",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Meeting with Sharma Ji\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"18:00\",\n  \"person\": \"Sharma Ji\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, कल शाम 6 बजे शर्मा जी के साथ मीटिंग शेड्यूल कर दिया गया है, डीपर्णजन।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    },
+    {
+     "utterance": "याद रखना कि मुझे सुबह की चाय बिना चीनी के पसंद है।",
+     "raw": "{\n  \"intent\": \"add_memory\",\n  \"title\": \"Tea Preference\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"ठीक है, Deepranjan, मैं याद रखूँगा कि आपको सुबह की चाय बिना चीनी के पसंद है।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "GST return file kar diya hai, usko complete mark kar do.",
+     "raw": "{\n  \"intent\": \"complete_task\",\n  \"title\": \"Complete GST Return File\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"ठीक है, GST रिटर्न फाइल पूरा कर दिया गया है। (Thik hai, GST return file poora kar diya gaya hai.)\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "आज मेरे कौन कौन से काम बाकी हैं?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Remaining Tasks\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"ठीक है, Deepranjan, मैं आपके बाकी कामों की जाँच करूँगा।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ, क्या यह सही रहेगा?",
+     "raw": "{\n  \"intent\": \"decision_support\",\n  \"title\": \"Warehouse Rental Inquiry\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"ठीक है, मैं आपको वेयरहाउस किराए पर लेने के बारे में सलाह देने में मदद करूँगा, डीपर्णजन।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "I want to reach 50 distributors by the end of next year.",
+     "raw": "{\n  \"intent\": \"add_goal\",\n  \"title\": \"Reach 50 Distributors\",\n  \"date\": \"2027-12-31\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"ठीक है, आपने 2027 के अंत तक 50 वितरकों तक पहुँचने का लक्ष्य निर्धारित किया है। (Thik hai, aapne 2027 ke ant tak 50 vitarnakon tak pahunchne ka lakshya nirdisht kiya hai.)\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "Friday ko supplier ka payment karna hai, bahut zaroori hai.",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Supplier Payment\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"Supplier\",\n  \"priority\": \"high\",\n  \"speech_hi\": \"ठीक है, आज आप सप्लायर का भुगतान करने की याद दिलाएंगे, डीपर्णजन।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "What meetings do I have tomorrow?",
+     "raw": "{\n  \"intent\": \"query\",\n  \"title\": \"Check Tomorrow's Meetings\",\n  \"date\": \"2026-12-30\",\n  \"time\": \"\",\n  \"person\": \"\",\n  \"priority\": \"unspecified\",\n  \"speech_hi\": \"ठीक है, मैं आपको कल की मीटिंग्स की जानकारी दूंगा, डीपर्णंजन।\"\n}",
+     "intent_ok": true
+    },
+    {
+     "utterance": "अगले सोमवार को टीम के साथ sales review करना है।",
+     "raw": "{\n  \"intent\": \"add_meeting\",\n  \"title\": \"Team Sales Review\",\n  \"date\": \"2027-01-02\",\n  \"time\": \"To be determined\",\n  \"person\": \"Team\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, मैंने नोट कर लिया है कि आपको अगले सोमवार को टीम के साथ सेल्स की समीक्षा करनी है।\"\n}",
+     "intent_ok": true,
+     "date_ok": false
+    },
+    {
+     "utterance": "Remember that Verma Traders gets 45 days credit.",
+     "raw": "{\n  \"intent\": \"add_task\",\n  \"title\": \"Pay Verma Traders\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"\",\n  \"person\": \"Verma Traders\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, मैं वर्मा ट्रेडर्स को भुगतान करने का कार्य जोड़ रहा हूँ, डीपर्णजन।\"\n}",
+     "intent_ok": false
+    },
+    {
+     "utterance": "आज रात नौ बजे मुझे दवाई लेने की याद दिलाना।",
+     "raw": "{\n  \"intent\": \"add_reminder\",\n  \"title\": \"Remind to take medicine\",\n  \"date\": \"2026-12-29\",\n  \"time\": \"21:00\",\n  \"person\": \"\",\n  \"priority\": \"medium\",\n  \"speech_hi\": \"ठीक है, मैं आपको आज रात 9 बजे दवाई लेने की याद दिलाऊंगा, डीपर्णजन।\"\n}",
+     "intent_ok": true,
+     "date_ok": true,
+     "time_ok": true
+    }
+   ]
+  },
+  "meeting": {
+   "facts_found": "8/11",
+   "missed": [
+    "action: rate card",
+    "action owner: Rakesh",
+    "fact: 12 percent drop"
+   ],
+   "fabrications": [],
+   "seconds": 29.5,
+   "prompt_tokens": 382,
+   "prompt_tok_s": 88.9,
+   "raw": "{\n  \"objective\": \"Discuss sales performance in Patna region and onboarding of new distributors, specifically Gupta Enterprises.\",\n  \"summary\": \"The meeting focused on addressing sales challenges in Patna due to stock delays and progressing with the onboarding of a new distributor, Gupta Enterprises. A decision was made to establish fixed dispatch days and a follow-up was scheduled to secure the security deposit for the new distributor.\",\n  \"decisions\": [\n    \"Establish fixed dispatch days: Monday and Thursday.\",\n    \"Hold off on providing stock to Gupta Enterprises until the security deposit is received.\"\n  ],\n  \"action_items\": [\n    {\n      \"task\": \"Contact logistics vendor to discuss rates.\",\n      \"owner\": \"Speaker 3\",\n      \"deadline\": \"Friday\"\n    },\n    {\n      \"task\": \"Follow up on security deposit for Gupta Enterprises.\",\n      \"owner\": \"Amit\",\n      \"deadline\": \"5 January\"\n    }\n  ],\n  \"risks\": [\n    \"Potential missed target if the security deposit is delayed for Gupta Enterprises.\"\n  ],\n  \"follow_up\": [\n    \"Next review meeting scheduled for next Wednesday.\"\n  ]\n}"
+  },
+  "review": {
+   "facts_found": "7/7",
+   "missed": [],
+   "raw": "{\n  \"completed\": [\n    \"GST return file processed\",\n    \"Meeting with Sharma ji completed\"\n  ],\n  \"incomplete\": [\n    \"Warehouse audit not completed\"\n  ],\n  \"new_commitments\": [\n    \"Quotation sent to Verma Traders by Thursday\"\n  ],\n  \"problems\": [\n    \"Insufficient staff for warehouse audit\"\n  ],\n  \"tomorrow_targets\": [\n    \"Complete warehouse audit\",\n    \"Visit the bank\"\n  ]\n}"
+  },
+  "hindi": [
+   {
+    "prompt": "Tell Deepranjan good morning and that today he has 3 priorities: finish the warehouse audit, pay the supplier, and a 4 pm meeting with Sharma ji.",
+    "reply": "नमस्ते डीपराजान, शुभ प्रभात! आज आपके लिए तीन मुख्य काम हैं - गोदाम का ऑडिट पूरा करना, आपूर्तिकर्ता को भुगतान करना और शाम चार बजे शर्मा जी से एक मीटिंग है। कृपया ध्यान रखें और कुशलता से काम करें।",
+    "devanagari_ratio": 1.0
+   },
+   {
+    "prompt": "Deepranjan asks: क्या मुझे आज bank जाना चाहिए या कल? Facts: the bank task is due tomorrow, today has two meetings and an overdue audit.",
+    "reply": "नमस्ते Deepranjan, बैंक जाना ज़रूरी है, क्योंकि आज आपके दो मीटिंग हैं और ऑडिट भी लंबित है। कल बैंक जाने से बेहतर है, ताकि आप आराम से काम कर सकें। आज के काम को निपटाकर कल बैंक जाना सुनिश्चित करें।",
+    "devanagari_ratio": 0.89
+   },
+   {
+    "prompt": "Ask Deepranjan how his day was and what he accomplished today.",
+    "reply": "नमस्ते, Deepranjan जी! आपका दिन कैसा रहा? आज आपने क्या-क्या काम निपटा लिया? मुझे बताएं, अगर मैं आपकी किसी भी चीज़ में मदद कर सकती हूँ।",
+    "devanagari_ratio": 0.85
+   }
+  ],
+  "gen_tok_s": 10.2,
+  "rss_mb": 5548
+ }
+]

@@ -1,0 +1,30 @@
+{
+ "model": "embeddinggemma-2-Q8_0.gguf",
+ "facts": 24,
+ "queries": 24,
+ "unrelated": 12,
+ "formats": {
+  "task-prefix": {
+   "top1": "24/24",
+   "ms_per_text": 50.2,
+   "right_min": 0.758,
+   "right_p10": 0.771,
+   "right_median": 0.816,
+   "wrong_max": 0.782,
+   "wrong_p90": 0.74,
+   "unrelated_max": 0.685,
+   "unrelated_median": 0.631
+  },
+  "plain": {
+   "top1": "24/24",
+   "ms_per_text": 44.5,
+   "right_min": 0.75,
+   "right_p10": 0.77,
+   "right_median": 0.831,
+   "wrong_max": 0.791,
+   "wrong_p90": 0.753,
+   "unrelated_max": 0.712,
+   "unrelated_median": 0.672
+  }
+ }
+}

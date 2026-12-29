@@ -1,0 +1,19 @@
+# local toolchain, models and build output (never committed)
+.toolchain/
+.models/
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+.cxx/
+**/.cxx/
+captures/
+*.keystore
+*.jks
+keystore.properties
+*.apk
+*.aab
+__pycache__/

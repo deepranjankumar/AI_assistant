@@ -1,0 +1,334 @@
+package com.deepranjan.ai.engine
+
+import com.deepranjan.ai.core.assistant.IntentInterpreter
+import com.deepranjan.ai.core.assistant.IntentType
+import com.deepranjan.ai.core.decision.DecisionAnalysis
+import com.deepranjan.ai.core.llm.JsonTools
+import com.deepranjan.ai.core.llm.JsonTools.str
+import com.deepranjan.ai.core.llm.LlmMessage
+import com.deepranjan.ai.core.llm.LlmRequest
+import com.deepranjan.ai.core.llm.Prompts
+import com.deepranjan.ai.core.meeting.MeetingSummarizer
+import com.deepranjan.ai.core.memory.HybridRetriever
+import com.deepranjan.ai.core.memory.Indexed
+import com.deepranjan.ai.core.review.ReviewParser
+import com.deepranjan.ai.core.speech.Audio
+import kotlinx.coroutines.runBlocking
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import kotlin.math.abs
+
+/**
+ * Runs the real models through the same JNI bridge the phone uses (compiled for this machine).
+ * Skipped unless -PnativeDir and -PmodelsDir are given; see scripts/test-ai.*.
+ *
+ * Model outputs vary, so assertions check facts that must hold for the feature to work
+ * (valid structure, the right intent, the right names) rather than exact wording.
+ */
+class EngineIntegrationTest {
+
+    companion object {
+        private val nativeDir: String? = System.getProperty("deepranjan.native.dir")
+        private val modelsDir: File? = System.getProperty("deepranjan.models.dir")?.let(::File)
+        private val now: LocalDateTime = LocalDateTime.of(2026, 12, 29, 8, 0)   // a Tuesday
+        private val devanagari = Regex("[\\u0900-\\u097F]")
+
+        private var llm: LlamaModel? = null
+        private var embedder: LlamaEmbedder? = null
+        private var whisper: WhisperModel? = null
+
+        private fun model(sub: String, prop: String, default: String): File =
+            File(File(modelsDir, sub), System.getProperty(prop) ?: default)
+
+        private fun rssMb(): Long = File("/proc/self/status").takeIf { it.exists() }?.readLines()
+            ?.firstOrNull { it.startsWith("VmRSS:") }?.split(Regex("\\s+"))?.get(1)?.toLongOrNull()?.div(1024) ?: -1
+
+        @BeforeClass @JvmStatic fun load() {
+            assumeTrue("native libraries and models not configured", nativeDir != null && modelsDir?.isDirectory == true)
+            val before = rssMb()
+            llm = LlamaModel.load(model("llm", "deepranjan.llm", "gemma-4-E2B-it-Q4_K_M.gguf"), contextSize = 4096, threads = 4)
+            println("[engine] system: ${LlamaRuntime.systemInfo().trim()}")
+            println("[engine] chat model loaded: ${llm!!.modelBytes / 1_000_000} MB file, context ${llm!!.contextSize}, process RSS $before -> ${rssMb()} MB")
+        }
+
+        @AfterClass @JvmStatic fun unload() {
+            llm?.close(); embedder?.close(); whisper?.close()
+        }
+    }
+
+    private fun chat() = llm!!
+    private fun gen(system: String, user: String, schema: String?, maxTokens: Int = 400) = runBlocking {
+        chat().generate(LlmRequest(listOf(LlmMessage.system(system), LlmMessage.user(user)), maxTokens, 0.2f, schema))
+    }
+
+    @Test fun commandsAreUnderstoodInHindiEnglishAndHinglish() {
+        data class Case(val text: String, val types: Set<IntentType>, val date: LocalDate?, val time: LocalTime?)
+        val today = now.toLocalDate()
+        val cases = listOf(
+            Case("कल मुझे distributor से मिलना है।", setOf(IntentType.ADD_MEETING, IntentType.ADD_TASK), today.plusDays(1), null),
+            Case("Remind me to call the bank at 4 pm today.", setOf(IntentType.ADD_REMINDER), today, LocalTime.of(16, 0)),
+            Case("परसों सुबह दस बजे डॉक्टर के पास जाना है।", setOf(IntentType.ADD_MEETING, IntentType.ADD_TASK, IntentType.ADD_REMINDER), today.plusDays(2), LocalTime.of(10, 0)),
+            Case("Kal shaam 6 baje Sharma ji ke saath meeting rakh do.", setOf(IntentType.ADD_MEETING), today.plusDays(1), LocalTime.of(18, 0)),
+            Case("याद रखना कि मुझे सुबह की चाय बिना चीनी के पसंद है।", setOf(IntentType.ADD_MEMORY), null, null),
+            Case("GST return file kar diya hai, usko complete mark kar do.", setOf(IntentType.COMPLETE_TASK), null, null),
+            Case("आज मेरे कौन कौन से काम बाकी हैं?", setOf(IntentType.QUERY), today, null),
+            Case("मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ, क्या यह सही रहेगा?", setOf(IntentType.DECISION_SUPPORT), null, null),
+            Case("Friday ko supplier ka payment karna hai, bahut zaroori hai.", setOf(IntentType.ADD_TASK, IntentType.ADD_REMINDER), LocalDate.of(2027, 1, 1), null),
+            Case("अगले सोमवार को टीम के साथ sales review करना है।", setOf(IntentType.ADD_MEETING, IntentType.ADD_TASK), LocalDate.of(2027, 1, 4), null)
+        )
+        var hindiConfirmations = 0
+        val wrong = ArrayList<String>()
+        for (c in cases) {
+            val r = gen(Prompts.intentSystem("Deepranjan", "दीपरंजन", now), c.text, Prompts.intentSchema, 220)
+            val i = IntentInterpreter.fromModelOutput(r.text, c.text, now)
+            assertNotNull("unparseable output for '${c.text}': ${r.text}", i)
+            if (i!!.type !in c.types) wrong += "${c.text} -> ${i.type}"
+            if (c.date != null) assertEquals("date for '${c.text}'", c.date, i.date)
+            if (c.time != null) assertEquals("time for '${c.text}'", c.time, i.time)
+            assertTrue("title must not be empty", i.title.isNotBlank())
+            if (devanagari.containsMatchIn(i.speechHi)) hindiConfirmations++
+        }
+        println("[engine] intents: ${cases.size - wrong.size}/${cases.size} correct, Hindi confirmations $hindiConfirmations/${cases.size}; wrong: $wrong")
+        assertTrue("too many misunderstood commands: $wrong", wrong.size <= 1)
+        assertTrue("spoken confirmations must be Hindi", hindiConfirmations >= cases.size - 1)
+    }
+
+    private val savedInfo = """
+        Remembered facts:
+        - Verma Traders gets 45 days credit [Business / project; confirmed; saved 2026-12-20]
+        - Morning tea without sugar [Preference; confirmed; saved 2026-12-01]
+        Open tasks:
+        - Finish warehouse audit | due today (2026-12-29)
+        - Pay supplier | due tomorrow (2026-12-30)
+        Meetings:
+        - Sharma ji review | today (2026-12-29) 16:00 | with Sharma ji
+    """.trimIndent()
+
+    @Test fun answersComeFromSavedInformationAndUnknownsAreAdmitted() {
+        val sys = Prompts.chatSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        val known = JsonTools.firstObject(gen(sys, "Verma Traders ko kitne din ka credit milta hai?", Prompts.replySchema).text)!!
+        assertTrue("answer should state 45 days: ${known.str("display_en")}", known.str("display_en").contains("45"))
+        assertTrue("speech must be Hindi: ${known.str("speech_hi")}", devanagari.containsMatchIn(known.str("speech_hi")))
+        assertFalse("screen text must be English", devanagari.containsMatchIn(known.str("display_en")))
+
+        val unknown = JsonTools.firstObject(gen(sys, "What is Gupta Enterprises' phone number?", Prompts.replySchema).text)!!
+        val text = unknown.str("display_en").lowercase()
+        println("[engine] unknown-fact answer: ${unknown.str("display_en")}")
+        assertFalse("must not invent a phone number: $text", Regex("\\d{5,}").containsMatchIn(text))
+        assertTrue("should say it is not saved: $text", listOf("not", "don't", "do not", "no ").any { it in text })
+    }
+
+    private val transcript = """
+        Speaker 1: Chaliye shuru karte hain. Aaj ka agenda hai Patna region ki sales aur naye distributor ka onboarding.
+        Speaker 2: Sir, Patna mein pichhle mahine sales 12 percent giri hai. Main reason stock ki delay hai, warehouse se maal time par nahi nikal raha.
+        Speaker 1: Theek hai. To decide karte hain ki ab se dispatch har Monday aur Thursday ko fixed rahega.
+        Speaker 3: Agreed. Main logistics vendor se baat kar lunga. Rakesh, tum mujhe Friday tak naya rate card bhej dena.
+        Speaker 2: Ji, main Friday tak rate card bhej dunga.
+        Speaker 1: Aur naye distributor Gupta Enterprises ka kya status hai?
+        Speaker 3: Unka agreement ready hai, bas security deposit pending hai. Do lakh rupaye dene hain unko.
+        Speaker 1: Okay, hum final decision yeh lete hain ki deposit aane ke baad hi unko stock denge. Amit, tum 5 January tak deposit follow up karo.
+        Speaker 3: Done sir. Ek risk hai, agar deposit late hua to January ka target miss ho sakta hai.
+        Speaker 1: Samjha. Next review meeting agle Mangalwar ko rakhte hain.
+    """.trimIndent()
+
+    @Test fun hinglishMeetingBecomesAnEnglishReportWithOwnersAndDeadlines() = runBlocking {
+        val report = MeetingSummarizer(chat()).summarize(transcript, now)
+        val text = report.english("Patna sales review", now, 12, "")
+        println("[engine] meeting report:\n$text")
+        assertFalse("report must be in English", devanagari.containsMatchIn(text))
+        assertTrue(report.objective.isNotBlank() && report.summary.isNotBlank())
+        assertTrue("dispatch decision missing", report.decisions.any { it.contains("Monday", true) && it.contains("Thursday", true) })
+        val actions = report.actionItems.joinToString(" | ") { "${it.task} / ${it.owner} / ${it.deadline}" }.lowercase()
+        assertTrue("rate card action missing: $actions", actions.contains("rate card"))
+        assertTrue("owners missing: $actions", actions.contains("rakesh") && actions.contains("amit"))
+        assertTrue("deadlines missing: $actions", actions.contains("friday") && (actions.contains("5 jan") || actions.contains("january 5") || actions.contains("2027-01-05")))
+        assertTrue("risk missing", report.risks.any { it.contains("target", true) })
+        for (invented in listOf("delhi", "mumbai", "ceo", "email")) assertFalse("invented '$invented'", text.lowercase().contains(invented))
+    }
+
+    @Test fun longMeetingIsHandledWithinASmallContext() = runBlocking {
+        // 40 repetitions of the transcript exceed the context window several times over.
+        val long = (1..40).joinToString("\n") { transcript }
+        assertTrue(chat().countTokens(long) > chat().contextSize * 2)
+        var steps = 0
+        val report = MeetingSummarizer(chat()).summarize(long, now) { _, total -> steps = total }
+        assertTrue("expected a multi-part run", steps >= 3)
+        assertTrue(report.actionItems.isNotEmpty() && report.decisions.isNotEmpty())
+        assertTrue(report.provenance.contains("parts"))
+    }
+
+    @Test fun eveningReviewIsExtractedFromSpokenHindi() {
+        val said = "Q: What did you accomplish?\nA: आज मैंने GST return file कर दिया और Sharma ji से meeting भी हो गई।\n" +
+            "Q: What did you fail to complete?\nA: warehouse का audit पूरा नहीं हो पाया क्योंकि staff कम था।\n" +
+            "Q: What new commitments did you make?\nA: मैंने Verma Traders को वादा किया है कि गुरुवार तक quotation भेज दूँगा।\n" +
+            "Q: What are tomorrow's targets?\nA: कल सबसे पहले audit खत्म करना है और bank जाना है।"
+        val r = gen(Prompts.reviewSystem("Deepranjan", now, listOf("File GST return", "Finish warehouse audit")), said, Prompts.reviewSchema, 500)
+        val ex = ReviewParser.fromModelOutput(r.text, now)
+        assertNotNull(r.text, ex)
+        println("[engine] review: $ex")
+        assertTrue(ex!!.completed.any { it.contains("GST", true) })
+        assertTrue(ex.incomplete.any { it.contains("audit", true) })
+        val c = ex.newCommitments.firstOrNull { it.what.contains("quotation", true) || it.what.contains("quote", true) }
+        assertNotNull("commitment missing", c)
+        assertTrue(c!!.toWhom.contains("Verma", true))
+        assertEquals(LocalDate.of(2026, 12, 31), c.due)
+        assertTrue(ex.tomorrowTargets.any { it.contains("audit", true) } && ex.tomorrowTargets.any { it.contains("bank", true) })
+    }
+
+    @Test fun decisionSupportKeepsFactsAssumptionsAndSuggestionsApart() {
+        val q = "मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ क्योंकि मुझे लगता है कि अगले साल sales दोगुनी हो जाएगी। क्या यह सही रहेगा?"
+        val facts = listOf("Patna sales fell 12 percent last month because of dispatch delays")
+        val r = gen(Prompts.decisionSystem("Deepranjan", "दीपरंजन", now, facts.joinToString("\n") { "- $it" }), q, Prompts.decisionSchema, 900)
+        val a = DecisionAnalysis.fromModelOutput(r.text, q, facts)
+        assertNotNull(r.text, a)
+        println("[engine] decision support:\n${a!!.english()}")
+        assertTrue(a.problem.isNotBlank())
+        assertTrue("the user's sales assumption should be recognised", a.userAssumptions.any { it.contains("sales", true) || it.contains("doubl", true) })
+        assertTrue(a.risks.isNotEmpty() && a.opportunities.isNotEmpty() && a.nextActions.size >= 2)
+        assertTrue(devanagari.containsMatchIn(a.speechHi))
+        assertFalse(r.truncated)
+    }
+
+    @Test fun streamingCancellationAndPromptCacheWork() = runBlocking {
+        val sys = Prompts.chatSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        val pieces = ArrayList<String>()
+        val first = chat().generate(LlmRequest(listOf(LlmMessage.system(sys), LlmMessage.user("What is due today?")), 200, 0.2f, Prompts.replySchema)) { pieces += it }
+        assertTrue(pieces.size > 3)
+        assertEquals(first.text.trim(), pieces.joinToString("").trim())
+        assertNotNull(JsonTools.partialString(pieces.take(pieces.size / 2).joinToString(""), "display_en"))
+
+        // Same instructions, new question: the shared prefix is not evaluated again.
+        chat().generate(LlmRequest(listOf(LlmMessage.system(sys), LlmMessage.user("Who am I meeting today?")), 120, 0.2f, Prompts.replySchema))
+        val stats = chat().lastStats!!
+        println("[engine] prompt ${stats.promptTokens} tokens, reused ${stats.reusedTokens}; generation ${"%.1f".format(stats.tokensPerSecond)} tok/s on 4 threads of this machine")
+        assertTrue("prefix should be reused", stats.reusedTokens > stats.promptTokens / 2)
+
+        // Cancel after a few tokens.
+        var n = 0
+        val cut = chat().generate(LlmRequest(listOf(LlmMessage.user("Write a long essay about warehouses.")), 400, 0.7f)) { if (++n == 5) chat().cancel() }
+        assertTrue("generation should stop early, got ${cut.generatedTokens} tokens", cut.generatedTokens < 60)
+
+        // An over-long prompt is rejected cleanly instead of crashing the process.
+        val huge = "word ".repeat(8000)
+        val failed = runCatching { chat().generate(LlmRequest(listOf(LlmMessage.user(huge)), 50)) }
+        assertTrue(failed.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(chat().generate(LlmRequest(listOf(LlmMessage.user("Reply with the single word OK.")), 10)).text.isNotBlank())
+    }
+
+    @Test fun embeddingsRetrieveAcrossHindiAndEnglish() = runBlocking {
+        val e = LlamaEmbedder.load(model("embed", "deepranjan.embed", "embeddinggemma-2-Q8_0.gguf"), threads = 4).also { embedder = it }
+        assertTrue(e.dimension > 100)
+        val docs = listOf(
+            "Verma Traders gets 45 days credit",
+            "I like my morning tea without sugar",
+            "Gupta Enterprises has to pay a security deposit of two lakh rupees",
+            "My daughter's school fee is due on the 10th of every month",
+            "Warehouse rent in Patna is paid quarterly",
+            "The long-term goal is to reach 50 distributors"
+        )
+        val index = docs.map { Indexed(it, it, e.embed(it, isQuery = false)) }
+        val v = index[0].vector!!
+        assertEquals(1.0, v.sumOf { (it * it).toDouble() }, 1e-3)
+        fun top(q: String): String = runBlocking { HybridRetriever.search(q, e.embed(q, isQuery = true), index, k = 3).also { println("[engine] '$q' -> ${it.map { h -> "%.2f %s".format(h.score, h.item.take(28)) }}") }.first().item }
+        assertEquals(docs[0], top("Verma Traders ko kitna credit milta hai?"))
+        assertEquals(docs[1], top("मुझे चाय कैसी पसंद है?"))
+        assertEquals(docs[2], top("गुप्ता एंटरप्राइजेज का डिपॉज़िट कितना है?"))
+        assertEquals(docs[3], top("बेटी की स्कूल फीस कब देनी है?"))
+        assertEquals(docs[5], top("What is my long term business target?"))
+        val unrelated = HybridRetriever.search("What is the capital of France?", e.embed("What is the capital of France?", true), index)
+        println("[engine] unrelated query hits: ${unrelated.map { "%.2f".format(it.score) }}")
+        assertTrue("unrelated question should retrieve nothing", unrelated.isEmpty())
+    }
+
+    /** Hindi-tuned model for Hindi and Hinglish speech; the multilingual model for English and language detection. */
+    private fun sttHindi(): WhisperModel = whisper ?: WhisperModel.load(model("stt", "deepranjan.stt", "ggml-hindi-small-q5_1.bin")).also { whisper = it }
+    private val vad: File get() = File(modelsDir, "vad/ggml-silero-v6.2.0.bin")
+
+    @Test fun hindiCommandsAreTranscribedAccurately() = runBlocking {
+        val dir = File(modelsDir, "audio/synthetic/commands")
+        assumeTrue("synthetic test audio missing", dir.isDirectory)
+        val expected = mapOf(
+            "cmd_meet_distributor_pratham.wav" to listOf("कल", "डिस्ट्रीब्यूटर", "मिलना"),
+            "cmd_remind_bank_priyamvada.wav" to listOf("चार बजे", "बैंक", "याद"),
+            "cmd_doctor_pratham.wav" to listOf("परसों", "दस बजे", "डॉक्टर"),
+            "cmd_supplier_priyamvada.wav" to listOf("शुक्रवार", "सप्लायर", "पेमेंट")
+        )
+        for ((file, words) in expected) {
+            val t0 = System.nanoTime()
+            val t = sttHindi().transcribe(Audio.readWav(File(dir, file)), language = "hi", threads = 4, shortAudio = true)
+            println("[engine] $file -> ${t.text}  (${(System.nanoTime() - t0) / 1_000_000} ms)")
+            for (w in words) assertTrue("expected '$w' in: ${t.text}", t.text.contains(w))
+        }
+    }
+
+    @Test fun languageIsChosenBetweenHindiAndEnglishOnly() = runBlocking {
+        val general = File(File(modelsDir, "stt"), "ggml-large-v3-turbo-q5_0.bin")
+        val jfk = File(modelsDir, "audio/jfk.wav")
+        assumeTrue("multilingual speech model or samples missing", general.isFile && jfk.isFile)
+        WhisperModel.load(general).use { m ->
+            val en = m.transcribe(Audio.readWav(jfk), language = "auto", threads = 4)
+            println("[engine] English sample -> [${en.language}] ${en.text}")
+            assertEquals("en", en.language)
+            assertTrue(en.text.contains("country", ignoreCase = true))
+            val hi = m.transcribe(Audio.readWav(File(modelsDir, "audio/synthetic/commands/cmd_query_pratham.wav")), language = "auto", threads = 4, shortAudio = true)
+            println("[engine] Hindi sample -> [${hi.language}] ${hi.text}")
+            assertEquals("hi", hi.language)                      // never Urdu or another script
+            assertTrue(devanagari.containsMatchIn(hi.text))
+        }
+    }
+
+    @Test fun spokenCommandGoesFromAudioToAPlannedMeeting() = runBlocking {
+        val audio = File(modelsDir, "audio/synthetic/commands/cmd_doctor_pratham.wav")
+        assumeTrue("synthetic test audio missing", audio.isFile)
+        val heard = sttHindi().transcribe(Audio.readWav(audio), language = "hi", threads = 4, shortAudio = true).text
+        val r = gen(Prompts.intentSystem("Deepranjan", "दीपरंजन", now), heard, Prompts.intentSchema, 220)
+        val i = IntentInterpreter.fromModelOutput(r.text, heard, now)!!
+        println("[engine] heard '$heard' -> ${i.type} '${i.title}' ${i.date} ${i.time} | ${i.speechHi}")
+        assertTrue(i.type in setOf(IntentType.ADD_MEETING, IntentType.ADD_TASK, IntentType.ADD_REMINDER))
+        assertEquals(LocalDate.of(2026, 12, 31), i.date)
+        assertEquals(LocalTime.of(10, 0), i.time)
+        assertTrue(i.title.contains("doctor", ignoreCase = true))
+    }
+
+    @Test fun recordedMeetingBecomesAReportEndToEnd() = runBlocking {
+        val audio = File(modelsDir, "audio/synthetic/meeting.wav")
+        assumeTrue("synthetic meeting audio or voice-activity model missing", audio.isFile && vad.isFile)
+        val pcm = Audio.readWav(audio)
+
+        val speech = VoiceActivity.segments(vad, pcm)
+        println("[engine] voice activity: ${speech.map { "%.1f-%.1f".format(it.start / 16000.0, it.end / 16000.0) }}")
+        assertTrue(speech.size >= 4)
+        assertTrue(speech.all { it.start >= 0 && it.end <= pcm.size && it.length > 0 })
+
+        var steps = 0
+        val t = sttHindi().transcribeLong(pcm, language = "hi", threads = 4, vadModel = vad) { _, total -> steps = total }
+        println("[engine] meeting transcript (${t.segments.size} segments):\n" + t.segments.joinToString("\n") { "  ${it.startMs}-${it.endMs} ${it.text}" })
+        assertTrue("segments ${t.segments.size}, steps $steps", t.segments.size >= 5 && steps >= t.segments.size)
+        assertTrue(t.segments.zipWithNext().all { (a, b) -> b.startMs >= a.endMs })
+        assertTrue(abs(t.segments.last().endMs - pcm.size * 1000L / Audio.SAMPLE_RATE) < 3000)
+        for (w in listOf("पटना", "सोमवार", "गुरुवार", "रेट कार्ड", "जनवरी")) assertTrue("expected '$w' in transcript", t.text.contains(w))
+
+        // The same transcript, without a voice-activity model, falls back to loudness-based cutting.
+        val fallback = sttHindi().transcribeLong(pcm, language = "hi", threads = 4, vadModel = null)
+        assertTrue(fallback.text.contains("सोमवार"))
+
+        val report = MeetingSummarizer(chat()).summarize(t.segments.joinToString("\n") { it.text }, now)
+        println("[engine] report from audio:\n" + report.english("Patna sales review", now, 1, ""))
+        assertFalse(devanagari.containsMatchIn(report.summary))
+        assertTrue("dispatch decision missing", (report.decisions + report.summary).any { it.contains("Monday", true) && it.contains("Thursday", true) })
+        val all = (report.actionItems.joinToString(" ") { "${it.task} ${it.deadline}" } + " " + report.followUp.joinToString(" ") + " " + report.summary).lowercase()
+        assertTrue("rate card missing: $all", all.contains("rate card"))
+        assertTrue("deposit follow-up missing: $all", all.contains("deposit"))
+        assertTrue("risk missing", (report.risks + report.summary).any { it.contains("target", true) })
+    }
+}

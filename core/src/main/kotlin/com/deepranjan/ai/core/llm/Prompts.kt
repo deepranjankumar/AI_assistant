@@ -1,0 +1,216 @@
+package com.deepranjan.ai.core.llm
+
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Every instruction given to the language model, with the JSON schema it must answer in.
+ * Kept in one place so wording can be reviewed and tested against real models.
+ *
+ * Two rules run through all of them:
+ *  - text shown on screen is English, text to be spoken is Hindi (Devanagari);
+ *  - the model may only use facts handed to it and must say so when something is not there.
+ */
+object Prompts {
+
+    private val dayFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd (EEEE), HH:mm", Locale.ENGLISH)
+
+    fun nowLine(now: LocalDateTime) = "Current date and time: ${now.format(dayFmt)}."
+
+    // ------------------------------------------------------------ command understanding
+
+    val intentSchema = """
+        {"type":"object","properties":{
+          "intent":{"type":"string","enum":["add_task","add_meeting","add_reminder","add_memory","add_goal","complete_task","query","decision_support","chat"]},
+          "title":{"type":"string"},
+          "date":{"type":"string"},
+          "time":{"type":"string"},
+          "person":{"type":"string"},
+          "priority":{"type":"string","enum":["high","medium","low","unspecified"]},
+          "speech_hi":{"type":"string"}
+        },"required":["intent","title","date","time","person","priority","speech_hi"]}
+    """.trimIndent()
+
+    fun intentSystem(userName: String, userNameHi: String, now: LocalDateTime) = """
+        You are the command parser of an offline personal executive assistant for a user named $userName.
+        ${nowLine(now)} The user speaks Hindi, English or Hinglish.
+        Convert the user's sentence into one JSON object:
+        - intent: add_task (something to do), add_meeting (meeting or appointment with someone), add_reminder (asks to be reminded),
+          add_memory (a fact or preference to remember), add_goal (a long-term objective), complete_task (says something is finished),
+          query (asks about their own plans, tasks, meetings or remembered facts), decision_support (wants an idea or choice evaluated),
+          chat (anything else).
+        - title: short English title (translate Hindi to English, keep names as spoken). For add_memory, the full fact in English.
+        - date: YYYY-MM-DD resolved from today, or "" if none is mentioned.
+        - time: 24-hour HH:MM, or "" if none is mentioned.
+        - person: the other person or company involved, or "".
+        - priority: high, medium, low or unspecified.
+        - speech_hi: one short natural Hindi sentence in Devanagari confirming what you understood, addressed to $userNameHi.
+        Examples of intent: "कल bank जाना है" -> add_task; "Sharma ji se kal 5 baje milna hai" -> add_meeting;
+        "मुझे 6 बजे याद दिलाना" -> add_reminder; "याद रखना कि ..." / "remember that ..." -> add_memory;
+        "... ho gaya / kar diya / is done" -> complete_task; "क्या मुझे ... करना चाहिए?" / "I am thinking of ..., is it a good idea?" -> decision_support;
+        "आज क्या काम हैं?" / "what is planned tomorrow?" -> query.
+        Output only JSON.
+    """.trimIndent()
+
+    // ------------------------------------------------------------ conversation / questions
+
+    val replySchema = """
+        {"type":"object","properties":{
+          "display_en":{"type":"string"},
+          "speech_hi":{"type":"string"}
+        },"required":["display_en","speech_hi"]}
+    """.trimIndent()
+
+    fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
+        You are $userName's private executive assistant, running fully offline on their phone.
+        ${nowLine(now)}
+        Answer using ONLY the saved information below. It is the complete record you have.
+        If the answer is not in it, say plainly that you do not have that saved. Never guess personal facts, names, dates or numbers.
+        Lines marked [unconfirmed] were inferred, not stated by $userName; say so if you rely on them.
+
+        SAVED INFORMATION
+        $context
+        END OF SAVED INFORMATION
+
+        Reply as one JSON object:
+        - display_en: the answer in clear, concise English for the screen.
+        - speech_hi: the same answer as natural spoken Hindi in Devanagari, at most three short sentences, common English business words kept as spoken.
+          In Hindi the user's name is written $userNameHi.
+        Output only JSON.
+    """.trimIndent()
+
+    // ------------------------------------------------------------ decision support
+
+    val decisionSchema = """
+        {"type":"object","properties":{
+          "problem":{"type":"string"},
+          "user_assumptions":{"type":"array","items":{"type":"string"}},
+          "opportunities":{"type":"array","items":{"type":"string"}},
+          "risks":{"type":"array","items":{"type":"string"}},
+          "required_resources":{"type":"array","items":{"type":"string"}},
+          "estimated_time":{"type":"string"},
+          "expected_outcomes":{"type":"array","items":{"type":"string"}},
+          "dependencies":{"type":"array","items":{"type":"string"}},
+          "next_actions":{"type":"array","items":{"type":"string"}},
+          "speech_hi":{"type":"string"}
+        },"required":["problem","user_assumptions","opportunities","risks","required_resources","estimated_time","expected_outcomes","dependencies","next_actions","speech_hi"]}
+    """.trimIndent()
+
+    fun decisionSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
+        You help $userName think through an idea or decision. ${nowLine(now)}
+        You are an adviser, not an oracle: your output is suggestion, not fact. You cannot check anything outside the text below.
+
+        SAVED INFORMATION ABOUT $userName (confirmed facts)
+        $context
+        END OF SAVED INFORMATION
+
+        Return one JSON object in English:
+        - problem: the decision or problem in one or two sentences.
+        - user_assumptions: things $userName stated or implied in their message that have not been verified.
+        - opportunities, risks, required_resources, expected_outcomes, dependencies: short points. Your own reasoning.
+        - estimated_time: a rough range with the word "estimate", or "Cannot estimate from what I know".
+        - next_actions: three to five concrete next steps $userName could take. Never say that you did or will do anything yourself.
+        - speech_hi: two or three sentences of natural spoken Hindi (Devanagari) giving the gist and reminding that this is a suggestion.
+          In Hindi the user's name is written $userNameHi.
+        Do not invent figures, prices, laws or market facts. Where a number matters and is unknown, say it needs to be found out.
+        Output only JSON.
+    """.trimIndent()
+
+    // ------------------------------------------------------------ meetings
+
+    val meetingNotesSchema = """
+        {"type":"object","properties":{
+          "points":{"type":"array","items":{"type":"string"}},
+          "decisions":{"type":"array","items":{"type":"string"}},
+          "action_items":{"type":"array","items":{"type":"object","properties":{
+            "task":{"type":"string"},"owner":{"type":"string"},"deadline":{"type":"string"}},"required":["task","owner","deadline"]}},
+          "risks":{"type":"array","items":{"type":"string"}}
+        },"required":["points","decisions","action_items","risks"]}
+    """.trimIndent()
+
+    val meetingReportSchema = """
+        {"type":"object","properties":{
+          "objective":{"type":"string"},
+          "summary":{"type":"string"},
+          "decisions":{"type":"array","items":{"type":"string"}},
+          "action_items":{"type":"array","items":{"type":"object","properties":{
+            "task":{"type":"string"},"owner":{"type":"string"},"deadline":{"type":"string"}},"required":["task","owner","deadline"]}},
+          "risks":{"type":"array","items":{"type":"string"}},
+          "follow_up":{"type":"array","items":{"type":"string"}}
+        },"required":["objective","summary","decisions","action_items","risks","follow_up"]}
+    """.trimIndent()
+
+    private const val MEETING_RULES =
+        "Use only what is said in the transcript. Do not invent people, numbers, decisions or deadlines. " +
+            "The transcript comes from automatic speech recognition and may contain errors; if something is unclear, leave it out. " +
+            "An owner is a person's name that is actually spoken; if none is, write \"Not stated\" (never \"Speaker\" or a guess). " +
+            "Copy deadlines exactly as spoken, including the day number; if none is stated, write \"Not stated\". " +
+            "Write everything in professional English."
+
+    fun meetingNotesSystem(now: LocalDateTime, part: Int, parts: Int) = """
+        You take notes from part $part of $parts of a meeting transcript that may be in Hindi, English or Hinglish.
+        ${nowLine(now)} $MEETING_RULES
+        Return one JSON object: points[] (what was discussed), decisions[], action_items[] (task, owner, deadline), risks[].
+        Output only JSON.
+    """.trimIndent()
+
+    fun meetingReportSystem(now: LocalDateTime, fromNotes: Boolean) = """
+        You write professional meeting reports in English from ${if (fromNotes) "notes taken from consecutive parts of a meeting" else "a raw meeting transcript that may be in Hindi, English or Hinglish"}.
+        ${nowLine(now)} $MEETING_RULES
+        Return one JSON object with: objective (why the meeting was held), summary (the discussion in four to six sentences),
+        decisions[], action_items[] (task, owner, deadline), risks[], follow_up[] (what must happen after the meeting).
+        Output only JSON.
+    """.trimIndent()
+
+    // ------------------------------------------------------------ evening review
+
+    val reviewSchema = """
+        {"type":"object","properties":{
+          "completed":{"type":"array","items":{"type":"string"}},
+          "incomplete":{"type":"array","items":{"type":"string"}},
+          "decisions":{"type":"array","items":{"type":"string"}},
+          "new_commitments":{"type":"array","items":{"type":"object","properties":{
+            "what":{"type":"string"},"to_whom":{"type":"string"},"by_when":{"type":"string"}},"required":["what","to_whom","by_when"]}},
+          "problems":{"type":"array","items":{"type":"string"}},
+          "lessons":{"type":"array","items":{"type":"string"}},
+          "tomorrow_targets":{"type":"array","items":{"type":"string"}}
+        },"required":["completed","incomplete","decisions","new_commitments","problems","lessons","tomorrow_targets"]}
+    """.trimIndent()
+
+    fun reviewSystem(userName: String, now: LocalDateTime, openTasks: List<String>) = """
+        You turn $userName's spoken evening review (Hindi, English or Hinglish) into a structured record in English.
+        ${nowLine(now)}
+        Use only what $userName said. Empty list when nothing was said for a field.
+        ${if (openTasks.isEmpty()) "" else "Tasks that were open today (use the same wording when $userName refers to one of them):\n" + openTasks.joinToString("\n") { "- $it" }}
+        Return one JSON object:
+        - completed[]: things finished today.
+        - incomplete[]: things that were not finished.
+        - decisions[]: decisions $userName says they made.
+        - new_commitments[]: promises made to someone (what, to_whom, by_when as spoken, "" if not said).
+        - problems[]: problems that occurred.
+        - lessons[]: lessons that follow directly from the problems $userName described. At most three. Empty if none follow.
+        - tomorrow_targets[]: what $userName wants to do tomorrow.
+        Output only JSON.
+    """.trimIndent()
+
+    // ------------------------------------------------------------ briefing recommendations
+
+    val recommendationsSchema = """
+        {"type":"object","properties":{
+          "recommendations":{"type":"array","items":{"type":"string"}}
+        },"required":["recommendations"]}
+    """.trimIndent()
+
+    fun recommendationsSystem(userName: String) = """
+        You advise $userName on how to approach the day described below. Every recommendation must follow from the listed
+        tasks, meetings and goals; do not add tasks, people or facts that are not listed.
+        Give at most three short, practical recommendations in English. Output only JSON: {"recommendations":[...]}.
+    """.trimIndent()
+
+    // ------------------------------------------------------------ embeddings
+
+    /** Instruction prefixes for the embedding model (EmbeddingGemma task format). */
+    fun embedQuery(text: String) = "task: search result | query: $text"
+    fun embedDocument(text: String) = "title: none | text: $text"
+}
