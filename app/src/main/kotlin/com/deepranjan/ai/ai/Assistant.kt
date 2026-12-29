@@ -174,7 +174,8 @@ class Assistant(
             title = title,
             notes = if (i.person.isNotBlank() && !title.contains(i.person, true)) "With ${i.person}" else "",
             userPriority = i.priority,
-            due = due ?: i.date?.atStartOfDay()?.takeIf { i.priority != null && i.type == IntentType.ADD_TASK && isDeadlineWording(i.originalText) },
+            // "Friday tak" / "by Friday" is a deadline; "Friday ko" / "on Friday" is the day it is planned for.
+            due = due ?: i.date?.atStartOfDay()?.takeIf { isDeadlineWording(i.originalText) },
             dueHasTime = due != null,
             plannedFor = i.date ?: (if (due != null) due.toLocalDate() else null),
             source = source,
@@ -188,7 +189,8 @@ class Assistant(
         return AssistantReply("Added task \"$title\"$whenEn.$note", HindiSpeech.taskAdded(nameHi, title, whenHi))
     }
 
-    private fun isDeadlineWording(text: String) = Regex("(by|until|tak|तक|deadline|before|se pehle|से पहले)", RegexOption.IGNORE_CASE).containsMatchIn(text)
+    private fun isDeadlineWording(text: String) =
+        Regex("(?<![\\p{L}\\p{M}])(by|until|till|tak|तक|deadline|before|se pehle|से पहले|last date)(?![\\p{L}\\p{M}])", RegexOption.IGNORE_CASE).containsMatchIn(text)
 
     private fun meetingTitle(i: ParsedIntent): String =
         if (i.person.isNotBlank() && !i.title.contains(i.person, ignoreCase = true)) "${i.title} (${i.person})" else i.title
@@ -245,7 +247,7 @@ class Assistant(
                 if (b.meetings.isEmpty()) AssistantReply("You have no meetings $dayEn.", "$nameHi, $dayHi आपकी कोई meeting नहीं है।")
                 else AssistantReply(
                     "Meetings $dayEn:\n" + b.meetings.joinToString("\n") { m -> "  ${m.start.toLocalTime()}  ${m.title}" + if (m.attendees.isNotBlank()) " with ${m.attendees}" else "" },
-                    "$nameHi, $dayHi आपकी ${b.meetings.size} meeting हैं। " + b.meetings.joinToString(" ") { "${HindiSpeech.time(it.start.toLocalTime())}, ${it.title}।" })
+                    "$nameHi, $dayHi आपकी ${b.meetings.size} meeting ${if (b.meetings.size == 1) "है" else "हैं"}। " + b.meetings.joinToString(" ") { "${HindiSpeech.time(it.start.toLocalTime())}, ${it.title}।" })
             }
             aboutTasks && !aboutPlan -> {
                 val list = b.top + b.others
@@ -253,7 +255,8 @@ class Assistant(
                 else AssistantReply(
                     "Open tasks $dayEn (${list.size}):\n" + list.take(10).joinToString("\n") { "  - ${it.task.title} [${it.priority.label}] ${it.reasons.firstOrNull().orEmpty()}".trimEnd() } +
                         if (list.size > 10) "\n  ... and ${list.size - 10} more" else "",
-                    "$nameHi, $dayHi ${list.size} काम बाकी हैं। सबसे ज़रूरी हैं: " + list.take(3).joinToString(", ") { it.task.title } + "।")
+                    if (list.size == 1) "$nameHi, $dayHi एक काम बाकी है: ${list[0].task.title}।"
+                    else "$nameHi, $dayHi ${list.size} काम बाकी हैं। सबसे ज़रूरी हैं: " + list.take(3).joinToString(", ") { it.task.title } + "।")
             }
             else -> AssistantReply(BriefingRenderer.english(b), BriefingRenderer.hindi(b))
         }

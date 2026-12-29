@@ -50,6 +50,12 @@ class AssistantFlowTest {
         assertEquals(NOW.withHour(16), rem.at); assertEquals("Call the bank at 4 pm today", rem.title)
         assertTrue(r3.speechHi.contains("याद दिला दूँगा"))
 
+        // "tak" (by) makes it a deadline; "ko" (on) only plans the day.
+        a.handle("Friday tak quotation bhejna hai", viaVoice = false, now = NOW)
+        val byFriday = graph.repo.allTasks().first { it.title.contains("quotation", true) }
+        assertEquals(LocalDate.of(2027, 1, 1), byFriday.due?.toLocalDate()); assertFalse(byFriday.dueHasTime)
+        assertEquals(null, planned.due)
+
         // A reminder with no time is not guessed: the assistant asks.
         val r4 = a.handle("Remind me about the insurance", viaVoice = false, now = NOW)
         assertEquals(1, graph.repo.allReminders().size)
@@ -75,7 +81,7 @@ class AssistantFlowTest {
 
         // The whole conversation is kept, in order.
         val chat = graph.repo.chat.first()
-        assertEquals(18, chat.size); assertTrue(chat.first().fromUser); assertFalse(chat.last().fromUser)
+        assertEquals(20, chat.size); assertTrue(chat.first().fromUser); assertFalse(chat.last().fromUser)
     }
 
     @Test fun completingATaskActsOnlyWhenItIsClearWhichOneIsMeant() = runBlocking {
