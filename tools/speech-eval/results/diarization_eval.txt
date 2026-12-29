@@ -1,0 +1,9 @@
+detected turns:
+    0.03-  5.92  speaker 0
+    6.58- 13.04  speaker 1
+   13.73- 18.05  speaker 0
+   18.83- 22.32  speaker 1
+   23.03- 27.62  speaker 0
+   28.35- 34.37  speaker 1
+speakers found: 2 (actual: 2)
+speaking time attributed to the right speaker: 99.2%

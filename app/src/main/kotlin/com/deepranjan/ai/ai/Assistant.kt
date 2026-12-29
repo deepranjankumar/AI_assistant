@@ -1,0 +1,314 @@
+package com.deepranjan.ai.ai
+
+import com.deepranjan.ai.core.assistant.IntentInterpreter
+import com.deepranjan.ai.core.assistant.IntentType
+import com.deepranjan.ai.core.assistant.ParsedIntent
+import com.deepranjan.ai.core.assistant.RuleIntentParser
+import com.deepranjan.ai.core.assistant.TextMatch
+import com.deepranjan.ai.core.decision.DecisionAnalysis
+import com.deepranjan.ai.core.llm.JsonTools
+import com.deepranjan.ai.core.llm.JsonTools.str
+import com.deepranjan.ai.core.llm.LlmMessage
+import com.deepranjan.ai.core.llm.LlmRequest
+import com.deepranjan.ai.core.llm.LlmUnavailableException
+import com.deepranjan.ai.core.llm.Prompts
+import com.deepranjan.ai.core.memory.ContextBuilder
+import com.deepranjan.ai.core.model.Goal
+import com.deepranjan.ai.core.model.Meeting
+import com.deepranjan.ai.core.model.MemoryKind
+import com.deepranjan.ai.core.model.Reminder
+import com.deepranjan.ai.core.model.Source
+import com.deepranjan.ai.core.model.Task
+import com.deepranjan.ai.core.nlp.DateTimeParser
+import com.deepranjan.ai.core.planning.BriefingRenderer
+import com.deepranjan.ai.core.speech.HindiSpeech
+import com.deepranjan.ai.data.ReportType
+import com.deepranjan.ai.data.Repository
+import com.deepranjan.ai.data.SettingsStore
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** What the assistant answers: English for the screen, Hindi for the voice. */
+data class AssistantReply(val text: String, val speechHi: String, val needsConfirmation: Boolean = false)
+
+/**
+ * Turns one thing the user said or typed into an action and an answer.
+ *
+ * Things the user explicitly asks for (add a task, set a reminder, remember a fact) are done at
+ * once. Anything inferred or ambiguous (which task was meant, a fact the model deduced) is asked
+ * about first. The assistant only ever changes its own records: it cannot send messages, spend
+ * money or contact anyone.
+ */
+class Assistant(
+    private val repo: Repository,
+    private val ai: AiRuntime,
+    private val memory: MemoryIndex,
+    private val planner: PlannerService,
+    private val settings: SettingsStore,
+    private val onDataChanged: suspend () -> Unit
+) {
+    private sealed interface Pending {
+        data class CompleteTask(val task: Task) : Pending
+    }
+    private var pending: Pending? = null
+
+    private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+
+    suspend fun handle(text: String, viaVoice: Boolean, now: LocalDateTime = LocalDateTime.now(), onPartial: (String) -> Unit = {}): AssistantReply {
+        val said = text.trim()
+        if (said.isEmpty()) return AssistantReply("I did not catch anything.", "मुझे कुछ सुनाई नहीं दिया।")
+        repo.addChat(true, said, "", now)
+        val reply = try {
+            respond(said, viaVoice, now, onPartial)
+        } catch (e: LlmUnavailableException) {
+            AssistantReply(e.message ?: "The AI model is not available.", HindiSpeech.needsModel(hiName()))
+        } catch (e: DeviceTooHotException) {
+            AssistantReply(e.message!!, "${hiName()}, फ़ोन बहुत गरम है। थोड़ी देर बाद कोशिश कीजिए।")
+        }
+        repo.addChat(false, reply.text, reply.speechHi, LocalDateTime.now())
+        return reply
+    }
+
+    private suspend fun hiName() = settings.get().planner.userNameHi
+
+    private suspend fun respond(said: String, viaVoice: Boolean, now: LocalDateTime, onPartial: (String) -> Unit): AssistantReply {
+        val s = settings.get()
+        val name = s.planner.userName
+        val nameHi = s.planner.userNameHi
+        val source = if (viaVoice) Source.VOICE else Source.USER
+
+        // 1. An open yes/no question from the previous turn.
+        pending?.let { p ->
+            pending = null
+            when (yesNo(said)) {
+                true -> when (p) {
+                    is Pending.CompleteTask -> {
+                        repo.completeTask(p.task, now); onDataChanged()
+                        return AssistantReply("Marked \"${p.task.title}\" as completed.", HindiSpeech.taskCompleted(nameHi, p.task.title))
+                    }
+                }
+                false -> return AssistantReply("Okay, nothing was changed.", HindiSpeech.cancelled(nameHi))
+                null -> {}      // not an answer; treat as a new request
+            }
+        }
+
+        // 2. Understand the request: with the model when one is installed, by keywords otherwise.
+        val intent: ParsedIntent = if (ai.llmAvailable()) {
+            val out = ai.withLlm("Understanding") { llm ->
+                llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name, nameHi, now)), LlmMessage.user(said)),
+                    maxTokens = 220, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
+            }
+            IntentInterpreter.fromModelOutput(out, said, now) ?: RuleIntentParser.parse(said, now)
+        } else RuleIntentParser.parse(said, now)
+
+        val today = now.toLocalDate()
+        return when (intent.type) {
+            IntentType.ADD_TASK -> addTask(intent, source, now, nameHi)
+            IntentType.ADD_MEETING -> {
+                val date = intent.date
+                val time = intent.time
+                if (date == null || time == null) {
+                    // A meeting needs a time to go on the schedule; without one it is planned as a task for that day.
+                    val r = addTask(intent, source, now, nameHi)
+                    r.copy(text = r.text + " Tell me the time and I will put it on the schedule as a meeting.")
+                } else {
+                    val title = meetingTitle(intent)
+                    repo.saveMeeting(Meeting(title = title, start = date.atTime(time), attendees = intent.person, createdAt = now))
+                    onDataChanged()
+                    AssistantReply("Scheduled \"$title\" on ${date.format(dayFmt)} at $time.",
+                        HindiSpeech.meetingAdded(nameHi, title, HindiSpeech.dateTime(date.atTime(time), today, true)))
+                }
+            }
+            IntentType.ADD_REMINDER -> {
+                val whenAt = when {
+                    intent.date != null && intent.time != null -> intent.date!!.atTime(intent.time)
+                    intent.time != null -> if (intent.time!!.isAfter(now.toLocalTime())) today.atTime(intent.time) else today.plusDays(1).atTime(intent.time)
+                    intent.date != null -> intent.date!!.atTime(LocalTime.of(9, 0))
+                    else -> null
+                }
+                if (whenAt == null) AssistantReply("When should I remind you about \"${intent.title}\"? Say it again with a day or a time.",
+                    "$nameHi, मैं आपको यह कब याद दिलाऊँ? दिन या समय के साथ दोबारा बताइए।")
+                else if (!whenAt.isAfter(now)) AssistantReply("That time has already passed. Say it again with a time in the future.",
+                    "$nameHi, यह समय निकल चुका है। आगे का समय बताइए।")
+                else {
+                    repo.saveReminder(Reminder(title = intent.title, at = whenAt))
+                    onDataChanged()
+                    val noTime = intent.time == null
+                    AssistantReply("I will remind you: \"${intent.title}\" on ${whenAt.toLocalDate().format(dayFmt)} at ${whenAt.toLocalTime()}." +
+                        if (noTime) " No time was given, so I used 09:00." else "",
+                        HindiSpeech.reminderAdded(nameHi, intent.title, HindiSpeech.dateTime(whenAt, today, true)))
+                }
+            }
+            IntentType.ADD_MEMORY -> {
+                val fact = intent.title.ifBlank { said }
+                repo.addMemory(guessKind(fact), fact, source, confirmed = true, now = now)
+                runCatching { memory.indexPending() }
+                AssistantReply("Remembered: \"$fact\"" + if (!intent.fromModel) " (saved in your own words; no AI model was available to translate)." else ".",
+                    HindiSpeech.memorySaved(nameHi))
+            }
+            IntentType.ADD_GOAL -> {
+                repo.saveGoal(Goal(title = intent.title, targetDate = intent.date, createdAt = now))
+                AssistantReply("Added goal: \"${intent.title}\"" + (intent.date?.let { ", target $it." } ?: "."), HindiSpeech.goalAdded(nameHi, intent.title))
+            }
+            IntentType.COMPLETE_TASK -> completeTask(said, intent, now, nameHi)
+            IntentType.QUERY -> agendaAnswer(said, now, nameHi) ?: grounded(said, now, onPartial)
+            IntentType.DECISION_SUPPORT -> decision(said, now)
+            IntentType.CHAT -> grounded(said, now, onPartial)
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    private suspend fun addTask(i: ParsedIntent, source: Source, now: LocalDateTime, nameHi: String): AssistantReply {
+        val today = now.toLocalDate()
+        val due = when {
+            i.date != null && i.time != null -> i.date!!.atTime(i.time)
+            i.time != null -> today.atTime(i.time)
+            else -> null
+        }
+        val title = if (i.type == IntentType.ADD_MEETING) meetingTitle(i) else i.title
+        val t = Task(
+            title = title,
+            notes = if (i.person.isNotBlank() && !title.contains(i.person, true)) "With ${i.person}" else "",
+            userPriority = i.priority,
+            due = due ?: i.date?.atStartOfDay()?.takeIf { i.priority != null && i.type == IntentType.ADD_TASK && isDeadlineWording(i.originalText) },
+            dueHasTime = due != null,
+            plannedFor = i.date ?: (if (due != null) due.toLocalDate() else null),
+            source = source,
+            createdAt = now
+        )
+        repo.saveTask(t)
+        onDataChanged()
+        val whenEn = i.date?.let { " for ${it.format(dayFmt)}" + (i.time?.let { tm -> " at $tm" } ?: "") } ?: ""
+        val whenHi = i.date?.let { HindiSpeech.day(it, today) }
+        val note = if (!i.fromModel) " (Saved in your own words; no AI model was available to translate.)" else ""
+        return AssistantReply("Added task \"$title\"$whenEn.$note", HindiSpeech.taskAdded(nameHi, title, whenHi))
+    }
+
+    private fun isDeadlineWording(text: String) = Regex("(by|until|tak|तक|deadline|before|se pehle|से पहले)", RegexOption.IGNORE_CASE).containsMatchIn(text)
+
+    private fun meetingTitle(i: ParsedIntent): String =
+        if (i.person.isNotBlank() && !i.title.contains(i.person, ignoreCase = true)) "${i.title} (${i.person})" else i.title
+
+    private suspend fun completeTask(said: String, i: ParsedIntent, now: LocalDateTime, nameHi: String): AssistantReply {
+        val open = repo.allTasks().filter { it.isOpen }
+        val match = TextMatch.best("${i.title} $said", open, { it.title }) ?: return AssistantReply(
+            "I could not find an open task that matches \"${i.title}\". Nothing was changed.",
+            "$nameHi, मुझे ऐसा कोई बाकी काम नहीं मिला। मैंने कुछ नहीं बदला।")
+        val (best, clear) = match
+        return if (clear) {
+            repo.completeTask(best.item, now); onDataChanged()
+            AssistantReply("Marked \"${best.item.title}\" as completed.", HindiSpeech.taskCompleted(nameHi, best.item.title))
+        } else {
+            pending = Pending.CompleteTask(best.item)
+            AssistantReply("Do you mean the task \"${best.item.title}\"? Say yes to mark it completed.",
+                "$nameHi, क्या आप \"${best.item.title}\" की बात कर रहे हैं? हाँ कहिए तो मैं इसे पूरा कर दूँ।", needsConfirmation = true)
+        }
+    }
+
+    private fun guessKind(fact: String): MemoryKind {
+        val t = fact.lowercase()
+        return when {
+            Regex("(like|prefer|pasand|पसंद|favourite|favorite|allergic|allergy)").containsMatchIn(t) -> MemoryKind.PREFERENCE
+            Regex("(every day|every morning|daily|roz|रोज़|रोज|har din|हर दिन|every week)").containsMatchIn(t) -> MemoryKind.ROUTINE
+            Regex("(decided|decision|tay kiya|तय किया|faisla|फ़ैसला|फैसला)").containsMatchIn(t) -> MemoryKind.DECISION
+            Regex("(promised|commit|vaada|वादा)").containsMatchIn(t) -> MemoryKind.COMMITMENT
+            Regex("(distributor|supplier|credit|traders|enterprises|warehouse|sales|gst|customer|invoice|vendor|client)").containsMatchIn(t) -> MemoryKind.PROJECT
+            Regex("(wife|husband|son|daughter|mother|father|birthday|family|पत्नी|बेटी|बेटा|माँ|पिता|जन्मदिन)").containsMatchIn(t) -> MemoryKind.PERSONAL
+            else -> MemoryKind.OTHER
+        }
+    }
+
+    // ------------------------------------------------------------------ answers
+
+    /**
+     * Questions about the day's tasks, meetings or plan are answered straight from the database:
+     * exact, instant, and available with no model installed.
+     */
+    private suspend fun agendaAnswer(said: String, now: LocalDateTime, nameHi: String): AssistantReply? {
+        val t = said.lowercase()
+        val date = DateTimeParser.parse(said, now).date ?: now.toLocalDate()
+        val today = now.toLocalDate()
+        val dayHi = HindiSpeech.day(date, today)
+        val dayEn = if (date == today) "today" else date.format(dayFmt)
+        val aboutMeetings = Regex("(meeting|meetings|मीटिंग|बैठक|mulakat|appointment)").containsMatchIn(t)
+        val aboutTasks = Regex("(task|tasks|kaam|काम|pending|बाकी|baki|to do|todo|priorit)").containsMatchIn(t)
+        val aboutPlan = Regex("(plan|schedule|योजना|din kaisa|what.*today|aaj kya)").containsMatchIn(t)
+        if (!aboutMeetings && !aboutTasks && !aboutPlan) return null
+
+        val b = planner.build(date, now)
+        return when {
+            aboutMeetings && !aboutTasks && !aboutPlan -> {
+                if (b.meetings.isEmpty()) AssistantReply("You have no meetings $dayEn.", "$nameHi, $dayHi आपकी कोई meeting नहीं है।")
+                else AssistantReply(
+                    "Meetings $dayEn:\n" + b.meetings.joinToString("\n") { m -> "  ${m.start.toLocalTime()}  ${m.title}" + if (m.attendees.isNotBlank()) " with ${m.attendees}" else "" },
+                    "$nameHi, $dayHi आपकी ${b.meetings.size} meeting हैं। " + b.meetings.joinToString(" ") { "${HindiSpeech.time(it.start.toLocalTime())}, ${it.title}।" })
+            }
+            aboutTasks && !aboutPlan -> {
+                val list = b.top + b.others
+                if (list.isEmpty()) AssistantReply("No open tasks need attention $dayEn.", "$nameHi, $dayHi के लिए कोई काम बाकी नहीं है।")
+                else AssistantReply(
+                    "Open tasks $dayEn (${list.size}):\n" + list.take(10).joinToString("\n") { "  - ${it.task.title} [${it.priority.label}] ${it.reasons.firstOrNull().orEmpty()}".trimEnd() } +
+                        if (list.size > 10) "\n  ... and ${list.size - 10} more" else "",
+                    "$nameHi, $dayHi ${list.size} काम बाकी हैं। सबसे ज़रूरी हैं: " + list.take(3).joinToString(", ") { it.task.title } + "।")
+            }
+            else -> AssistantReply(BriefingRenderer.english(b), BriefingRenderer.hindi(b))
+        }
+    }
+
+    private suspend fun contextFor(query: String, now: LocalDateTime, maxTokens: Int, countTokens: (String) -> Int): Pair<String, List<String>> {
+        val hits = runCatching { memory.search(query) }.getOrDefault(emptyList())
+        val ctx = ContextBuilder.build(now, hits, repo.allTasks(), repo.allMeetings(), repo.allGoals(), repo.allDecisions(), repo.allProjects(), maxTokens, countTokens)
+        return ctx to hits.filter { it.item.confirmed }.map { it.item.text }
+    }
+
+    /** An answer built only from the user's saved records, in English for the screen and Hindi for speech. */
+    private suspend fun grounded(said: String, now: LocalDateTime, onPartial: (String) -> Unit): AssistantReply {
+        val s = settings.get()
+        if (!ai.llmAvailable()) throw LlmUnavailableException(
+            "I can add tasks, reminders and meetings and show your plan without an AI model, but answering this needs one. Open Settings > AI models.")
+        val out = ai.withLlm("Thinking") { llm ->
+            val (ctx, _) = contextFor(said, now, (llm.contextSize * 0.45).toInt(), llm::countTokens)
+            val acc = StringBuilder()
+            llm.generate(LlmRequest(
+                listOf(LlmMessage.system(Prompts.chatSystem(s.planner.userName, s.planner.userNameHi, now, ctx)), LlmMessage.user(said)),
+                maxTokens = 420, temperature = 0.3f, jsonSchema = Prompts.replySchema)) { piece ->
+                acc.append(piece)
+                JsonTools.partialString(acc.toString(), "display_en")?.let(onPartial)
+            }.text
+        }
+        val o = JsonTools.firstObject(out)
+        val en = o?.str("display_en").orEmpty().ifBlank { "I could not produce an answer. Please try rephrasing." }
+        val hi = o?.str("speech_hi").orEmpty().ifBlank { HindiSpeech.notFound(s.planner.userNameHi) }
+        return AssistantReply(en, hi)
+    }
+
+    private suspend fun decision(said: String, now: LocalDateTime): AssistantReply {
+        val s = settings.get()
+        if (!ai.llmAvailable()) throw LlmUnavailableException("Evaluating an idea needs an AI model. Open Settings > AI models.")
+        var facts: List<String> = emptyList()
+        val out = ai.withLlm("Analysing the idea") { llm ->
+            val (ctx, f) = contextFor(said, now, (llm.contextSize * 0.3).toInt(), llm::countTokens)
+            facts = f
+            llm.generate(LlmRequest(
+                listOf(LlmMessage.system(Prompts.decisionSystem(s.planner.userName, s.planner.userNameHi, now, ctx)), LlmMessage.user(said)),
+                maxTokens = 900, temperature = 0.4f, jsonSchema = Prompts.decisionSchema)).text
+        }
+        val a = DecisionAnalysis.fromModelOutput(out, said, facts)
+            ?: return AssistantReply("I could not produce a structured analysis. Please try again.", "${s.planner.userNameHi}, मैं इसका विश्लेषण नहीं कर पाया। दोबारा कोशिश कीजिए।")
+        val body = a.english()
+        repo.saveReport(ReportType.DECISION, now.toLocalDate(), a.problem.take(80).ifBlank { said.take(80) }, body, a.speechHi, now = now)
+        return AssistantReply(body, a.speechHi.ifBlank { "${s.planner.userNameHi}, मैंने इस विचार का विश्लेषण तैयार कर दिया है। यह सिर्फ़ एक सुझाव है।" })
+    }
+
+    private fun yesNo(text: String): Boolean? {
+        val t = text.lowercase().trim().trimEnd('.', '!', '।')
+        val yes = setOf("yes", "y", "haan", "han", "ha", "haa", "ji", "ji haan", "ok", "okay", "theek hai", "thik hai", "kar do", "correct", "right", "sahi",
+            "हाँ", "हां", "जी", "जी हाँ", "जी हां", "ठीक है", "कर दो", "सही", "बिल्कुल")
+        val no = setOf("no", "n", "nahi", "nahin", "na", "mat karo", "cancel", "rehne do", "नहीं", "ना", "मत करो", "रहने दो", "कैंसल")
+        return when (t) { in yes -> true; in no -> false; else -> null }
+    }
+}

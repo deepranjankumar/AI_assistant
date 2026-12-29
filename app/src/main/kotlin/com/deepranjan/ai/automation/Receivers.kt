@@ -1,0 +1,163 @@
+package com.deepranjan.ai.automation
+
+import android.app.ForegroundServiceStartNotAllowedException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.deepranjan.ai.App
+import com.deepranjan.ai.AppGraph
+import com.deepranjan.ai.core.automation.AutomationEvent
+import com.deepranjan.ai.core.automation.AutomationPlanner
+import com.deepranjan.ai.core.automation.ReminderPlanner
+import com.deepranjan.ai.core.speech.HindiSpeech
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+
+/** Receives the alarms armed by [AutomationScheduler]. */
+class AutomationReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val graph = (context.applicationContext as App).graph
+        val result = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            try {
+                val runner = AutomationRunner(context.applicationContext, graph)
+                when (intent.action) {
+                    ACTION_BRIEFING -> runner.morningBriefing(late = false, maySpeak = true)
+                    ACTION_REVIEW -> runner.eveningReviewPrompt(maySpeak = true)
+                    ACTION_REMINDER -> runner.fireDueReminders(maySpeak = true)
+                }
+                graph.scheduler.scheduleAll()
+            } finally {
+                result.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_BRIEFING = "com.deepranjan.ai.action.BRIEFING"
+        const val ACTION_REVIEW = "com.deepranjan.ai.action.REVIEW"
+        const val ACTION_REMINDER = "com.deepranjan.ai.action.REMINDER"
+    }
+}
+
+/** Re-arms everything after a reboot, an app update or a clock change, and catches up on what was missed. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val graph = (context.applicationContext as App).graph
+        val result = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            try {
+                graph.scheduler.scheduleAll()
+                // After boot the system does not let an app start audio playback from the background,
+                // so missed items are delivered as notifications only.
+                AutomationRunner(context.applicationContext, graph).catchUp(maySpeak = false)
+                graph.resumeUnfinishedMeetings()
+            } finally {
+                result.finish()
+            }
+        }
+    }
+}
+
+/** The actions behind each automation event. Shared by alarms, boot recovery, app start and tests. */
+class AutomationRunner(private val context: Context, private val graph: AppGraph) {
+
+    suspend fun morningBriefing(late: Boolean, maySpeak: Boolean, now: LocalDateTime = LocalDateTime.now()) {
+        val s = graph.settings.get()
+        if (s.automation.lastBriefingDate == now.toLocalDate()) return
+        val report = graph.planner.generateAndSave(now.toLocalDate(), now)
+        graph.settings.update { it.copy(automation = it.automation.copy(lastBriefingDate = now.toLocalDate())) }
+        val firstLines = report.body.lines().filter { it.isNotBlank() }.drop(2).take(5).joinToString("\n")
+        Notifications.post(context, Notifications.ID_BRIEFING,
+            Notifications.base(context, Notifications.CH_BRIEFING,
+                if (late) "Your plan for today (delivered late)" else "Good morning, ${s.planner.userName}. Here is your plan for today.",
+                firstLines.ifBlank { "Nothing is saved for today yet." }, "dashboard", 11)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT).build())
+        if (maySpeak && s.speakBriefing) speak(report.speechHi)
+        // Model-written advice is added afterwards by background work; the briefing never waits for it.
+        if (s.aiRecommendations) WorkManager.getInstance(context).enqueueUniqueWork(
+            "briefing-recommendations", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RecommendationWorker>().build())
+    }
+
+    suspend fun eveningReviewPrompt(maySpeak: Boolean, now: LocalDateTime = LocalDateTime.now()) {
+        val s = graph.settings.get()
+        val today = now.toLocalDate()
+        if (s.automation.lastReviewDoneDate == today || s.automation.lastReviewPromptDate == today) return
+        graph.settings.update { it.copy(automation = it.automation.copy(lastReviewPromptDate = today)) }
+        Notifications.post(context, Notifications.ID_REVIEW,
+            Notifications.base(context, Notifications.CH_REVIEW, "${s.planner.userName}, how was your day?",
+                "Tap to review today and prepare tomorrow's plan.", "review", 12).build())
+        if (maySpeak && s.speakBriefing) speak(HindiSpeech.eveningOpening(s.planner.userNameHi))
+    }
+
+    suspend fun fireDueReminders(maySpeak: Boolean, now: LocalDateTime = LocalDateTime.now()) {
+        val s = graph.settings.get()
+        val due = ReminderPlanner.due(graph.repo.allReminders(), now)
+        val spoken = ArrayList<String>()
+        for (f in due) {
+            graph.repo.saveReminder(f.reminder.copy(lastFired = f.scheduledFor))
+            Notifications.post(context, Notifications.ID_REMINDER_BASE + (f.reminder.id % 1000).toInt(),
+                Notifications.base(context, Notifications.CH_REMINDER, if (f.late) "Reminder (was due ${f.scheduledFor.toLocalTime()})" else "Reminder",
+                    f.reminder.title, "dashboard", 40 + (f.reminder.id % 1000).toInt())
+                    .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER).build())
+            spoken += HindiSpeech.reminder(s.planner.userNameHi, f.reminder.title)
+        }
+        if (maySpeak && s.speakReminders && spoken.isNotEmpty()) speak(spoken.joinToString(" "))
+    }
+
+    /** Delivers whatever should already have happened today but did not (phone was off, process was killed). */
+    suspend fun catchUp(maySpeak: Boolean, now: LocalDateTime = LocalDateTime.now()) {
+        val s = graph.settings.get()
+        for (m in AutomationPlanner.missed(s.planner, s.automation, now)) when (m.event) {
+            AutomationEvent.MORNING_BRIEFING -> morningBriefing(late = m.late, maySpeak = maySpeak, now = now)
+            AutomationEvent.EVENING_REVIEW -> eveningReviewPrompt(maySpeak = maySpeak, now = now)
+        }
+        fireDueReminders(maySpeak = maySpeak, now = now)
+    }
+
+    private fun speak(textHi: String) {
+        if (textHi.isBlank()) return
+        try {
+            context.startForegroundService(Intent(context, SpeechService::class.java).putExtra(SpeechService.EXTRA_TEXT, textHi))
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            // The system refused background audio at this moment; the notification is already shown.
+        } catch (e: IllegalStateException) {
+        } catch (e: SecurityException) {
+        }
+    }
+}
+
+/** Safety net: re-arms alarms and catches up a few times a day even if an alarm was lost. */
+class HeartbeatWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val graph = (applicationContext as App).graph
+        graph.scheduler.scheduleAll()
+        AutomationRunner(applicationContext, graph).catchUp(maySpeak = false)
+        graph.resumeUnfinishedMeetings()
+        return Result.success()
+    }
+}
+
+/** Adds the model's recommendations to today's briefing, when a model is installed and the phone is not hot. */
+class RecommendationWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val graph = (applicationContext as App).graph
+        val report = graph.repo.latestReport(com.deepranjan.ai.data.ReportType.BRIEFING, java.time.LocalDate.now()) ?: return Result.success()
+        return try {
+            graph.planner.addRecommendations(report)
+            graph.ai.release()
+            Result.success()
+        } catch (e: Exception) {
+            Result.success()          // advice is optional; the briefing itself is already delivered
+        }
+    }
+}

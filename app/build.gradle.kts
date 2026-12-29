@@ -151,6 +151,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.sqlcipher)
+    implementation(libs.commons.compress)
     implementation(libs.androidx.sqlite)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.datastore.preferences)

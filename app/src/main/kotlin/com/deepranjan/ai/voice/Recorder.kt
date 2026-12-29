@@ -1,0 +1,72 @@
+package com.deepranjan.ai.voice
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import androidx.core.content.ContextCompat
+import com.deepranjan.ai.core.speech.Audio
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+
+class MicrophonePermissionMissing : Exception("Microphone permission has not been granted.")
+
+/**
+ * Captures one spoken command from the microphone: 16 kHz mono, stops by itself after the
+ * speaker pauses. Runs only while the user is on the screen and has tapped the microphone.
+ */
+class CommandRecorder(private val context: Context) {
+    private val _level = MutableStateFlow(0f)
+    /** Input loudness 0..1 for the on-screen meter, so it is always visible that the mic is live. */
+    val level: StateFlow<Float> = _level
+    @Volatile private var stopRequested = false
+
+    fun stop() { stopRequested = true }
+
+    @SuppressLint("MissingPermission")
+    suspend fun record(maxSeconds: Int = 30, silenceSeconds: Float = 1.6f): FloatArray = withContext(Dispatchers.IO) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw MicrophonePermissionMissing()
+        stopRequested = false
+        val min = AudioRecord.getMinBufferSize(Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(min, Audio.SAMPLE_RATE))
+        check(rec.state == AudioRecord.STATE_INITIALIZED) { "The microphone could not be opened" }
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ShortArray(Audio.SAMPLE_RATE / 20)          // 50 ms
+        val bytes = java.nio.ByteBuffer.allocate(buf.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var heardSpeech = false
+        var quietMs = 0
+        var totalMs = 0
+        var noiseFloor = 0.01f
+        try {
+            rec.startRecording()
+            while (coroutineContext.isActive && !stopRequested && totalMs < maxSeconds * 1000) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n <= 0) break
+                bytes.clear(); for (i in 0 until n) bytes.putShort(buf[i])
+                out.write(bytes.array(), 0, n * 2)
+                val rms = Audio.rms(buf, n)
+                _level.value = (rms * 6f).coerceIn(0f, 1f)
+                totalMs += n * 1000 / Audio.SAMPLE_RATE
+                // Adaptive threshold: speech is clearly louder than the room.
+                if (!heardSpeech && totalMs < 400) noiseFloor = maxOf(noiseFloor * 0.9f + rms * 0.1f, 0.004f)
+                val speaking = rms > maxOf(noiseFloor * 3f, 0.012f)
+                if (speaking) { heardSpeech = true; quietMs = 0 } else quietMs += n * 1000 / Audio.SAMPLE_RATE
+                if (heardSpeech && quietMs >= (silenceSeconds * 1000).toInt()) break
+                if (!heardSpeech && totalMs >= 8000) break          // nobody spoke
+            }
+        } finally {
+            runCatching { rec.stop() }
+            rec.release()
+            _level.value = 0f
+        }
+        if (!heardSpeech) FloatArray(0) else Audio.pcm16ToFloat(out.toByteArray())
+    }
+}

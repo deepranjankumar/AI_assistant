@@ -1,0 +1,150 @@
+# Model selection
+
+Models were chosen by running them on this project's own tasks, not by reputation or size. The
+scripts and raw results are in `tools/model-eval/` and `tools/speech-eval/`.
+
+All measurements were taken on the development machine (x86-64 Linux). **Speeds rank the models
+against each other; they are not the speeds on the phone**, which were not measured.
+
+## Summary
+
+| Role | Chosen | File | Licence |
+|---|---|---|---|
+| Language model | **Gemma 4 E2B, Q4_K_M** | 3.1 GB | Apache-2.0 |
+| Language model, small alternative | Qwen 3.5 2B, Q4_K_M | 1.3 GB | Apache-2.0 |
+| Embeddings | **EmbeddingGemma 2, Q8** | 310 MB | Apache-2.0 |
+| Speech, Hindi/Hinglish | **Whisper small, Hindi-tuned (vasista22), Q5** | 190 MB | Apache-2.0 |
+| Speech, English / auto-detect | Whisper large-v3-turbo, Q5 | 574 MB | MIT |
+| Hindi voice (fallback) | Piper hi_IN Pratham / Priyamvada | 67 MB | Voice data CC BY-NC-SA 4.0 |
+| Voice activity | Silero VAD v6.2.0 (bundled in the app) | 0.9 MB | MIT |
+| Speaker separation (optional) | pyannote segmentation 3.0 + 3D-Speaker CAM++ | 35 MB | MIT, Apache-2.0 |
+
+Any other GGUF or whisper.cpp file can be imported in Settings > AI models > Import from file.
+
+## Language model
+
+Test (`tools/model-eval/eval_llm.py`): 14 spoken commands in Hindi, English and Hinglish to be
+turned into structured actions; a Hinglish meeting transcript to be turned into a report (11 facts
+checked, plus a check for invented content); an evening review in Hindi (7 facts); and three Hindi
+replies read by hand. 4 threads, 4096 context, reasoning off.
+
+| Model | File | Speed* | Intent | Dates | Times | Meeting facts | Invented | Review facts |
+|---|---|---|---|---|---|---|---|---|
+| Qwen 3.5 2B Q4_K_M | 1.28 GB | 18.2 tok/s | 14/14 | 4/7 | 4/4 | 11/11 | 0 | 7/7 |
+| **Gemma 4 E2B Q4_K_M** | 3.11 GB | 15.2 tok/s | 13/14 | 5/7 | 4/4 | 11/11 | 0 | 7/7 |
+| Qwen 3.5 4B Q4_K_M | 2.74 GB | 8.8 tok/s | 14/14 | 4/7 | 4/4 | 10/11 | 0 | 7/7 |
+| Gemma 3 4B Q4_K_M | 2.49 GB | 10.2 tok/s | 13/14 | 4/7 | 4/4 | 8/11 | 0 | 7/7 |
+
+\* generation speed on the development machine, 4 threads.
+
+What decided it was the Hindi, which the table does not show:
+
+- **Gemma 4 E2B**: natural, correct Hindi ("सुप्रभात। आज आपकी तीन प्राथमिकताएं हैं। आपको वेयरहाउस ऑडिट
+  खत्म करना है...").
+- **Qwen 3.5 2B**: confirmations sometimes in Roman script, garbled loanwords ("वार्हेर स्टोअर एडिट"),
+  and one reply that answered as if it were the user.
+- **Qwen 3.5 4B**: wrong name and a wrong weekday in Hindi; half the speed of Gemma 4 E2B.
+- **Gemma 3 4B**: weaker extraction (8/11) and Roman transliteration appended in brackets.
+
+Gemma 4 E2B's one intent miss (a decision request classed as chat) is corrected by a keyword rule.
+With the final prompt and that rule, the engine integration test scores 10/10 on its command set.
+
+**No model could do date arithmetic** (4-5 of 7): "परसों" resolved to today, "Friday" to the wrong
+date. That is why dates and times are resolved by `DateTimeParser` and the model's are only a
+fallback, accepted only when the sentence mentions a date or time at all.
+
+Gemma 4 E4B (5.0 GB) was not tested: it does not fit comfortably beside Android on 8 GB.
+
+### Memory and speed on the phone: not measured
+
+Gemma 4 E2B's file is 3.1 GB because it carries large per-layer embedding tables that are read
+sparsely; its working memory is much smaller than the file (the key-value cache at 4096 context is
+about 36 MB, the scratch buffer about 0.5 GB at the default batch). The file is memory-mapped, so
+those pages can be dropped and re-read under pressure. On the development machine the process
+reached 4.3-4.5 GB resident, but about 1.3 GB of that was a re-packed copy of the weights made for
+that machine's AMX instructions, which does not apply to the phone.
+
+What this means on an 8 GB phone is not known until it is run there. If it is too slow or the app
+is killed for memory:
+
+1. Settings > AI > Memory use > **Memory saver**.
+2. Settings > AI > Context size > **2048**.
+3. Try 2, 3, 4 and 6 threads with **Measure speed on this phone**.
+4. Install **Qwen 3.5 2B** (1.3 GB) and accept weaker spoken Hindi; confirmations and briefings
+   are template-based and stay correct either way.
+
+## Embeddings
+
+Test (`tools/model-eval/eval_embed.py`): 24 personal facts saved in English, 24 questions about
+them in Hindi, English and Hinglish, and 12 unrelated questions.
+
+| | EmbeddingGemma 2 Q8 |
+|---|---|
+| Correct fact ranked first | 24/24 |
+| Cosine of the correct fact | 0.76 - 0.90 (median 0.82) |
+| Highest cosine for an unrelated question | 0.69 |
+| Time per text | about 50 ms (development machine) |
+
+The gap between 0.69 and 0.76 is where the retrieval threshold sits (`HybridRetriever`).
+
+## Speech recognition
+
+Test (`tools/speech-eval/eval_stt.py`): 30 human recordings from the public FLEURS Hindi set, and
+12 of this app's command phrases spoken by the Piper Hindi voices. Greedy decoding with no
+temperature fallback, as in the app.
+
+| Model | File | Real Hindi WER | CER | Commands WER | Time / audio length* |
+|---|---|---|---|---|---|
+| **Whisper small, Hindi-tuned (vasista22)** | 190 MB | **12.7%** | 5.8% | **4.0%** | 0.27x |
+| Whisper small, Hindi-tuned (ARTPARK Vaani) | 190 MB | 22.3% | 10.1% | 11.0% | 0.29x |
+| Whisper large-v3-turbo | 574 MB | 28.5% | 12.8% | 14.0% | 1.12x |
+| Whisper medium | 539 MB | 42.0% | 20.3% | 22.0% | 0.76x |
+| Whisper small (stock) | 190 MB | 59.3% | 35.2% | 37.0% | 0.29x |
+| Whisper small, Hindi-tuned (collabora) | 190 MB | 99.1% | 91.6% | 225% | 0.33x |
+| Whisper base (stock) | 60 MB | 106% | 106% | 105% | 0.25x |
+
+\* development machine, 8 threads; lower is faster.
+
+- The Hindi-tuned small model is both the most accurate and, with stock small, the fastest. Stock
+  base wrote Hindi in Urdu script; stock small mangled words ("मुजे दिस्टी भुटर").
+- The collabora model transcribes the sentence correctly and then keeps generating without
+  timestamps; it needs timestamp decoding and scored poorly in this configuration.
+- **Provenance.** The Hindi-tuned file was produced here from `vasista22/whisper-hindi-small` with
+  whisper.cpp's converter and quantiser; a public copy with the identical SHA-256
+  (`6813fed7...`) is what the app downloads.
+- The Hindi-tuned model writes English words in Devanagari ("डिस्ट्रीब्यूटर", "फ्राइडे"). The date
+  parser maps the common ones back, and the language model reads them without trouble.
+- **English.** For mostly-English speech set Settings > Voice > I speak > English and install
+  large-v3-turbo. It is several times slower.
+
+Limits of this test: FLEURS is read speech in quiet conditions and the command phrases are
+synthetic. A real room, a real microphone, several people talking and strong accents will be
+harder. Meeting transcripts should be treated as drafts.
+
+### Decoding settings
+
+Greedy decoding with temperature fallback switched off. With fallback on, a window that scores
+poorly is re-decoded with random sampling, which for Hindi produced fluent nonsense ("उछक handheld
+Tight"). A plain best-effort transcript is safer than an invented one.
+
+## Hindi voice
+
+The phone's own offline Hindi voice (Google Speech Services) is preferred when installed: it is
+checked to be on-device and not network-dependent. Otherwise the bundled Piper voice is used. The
+Piper voices were used to generate the speech test audio, so they are known to produce
+intelligible Hindi; how they sound on the phone's speaker was not assessed.
+
+The Piper voices need the espeak-ng phonemiser, which sherpa-onnx removed in version 2.0. The app
+therefore pins sherpa-onnx 1.13.8, the last release that includes it. See THIRD_PARTY.md for the
+licensing consequence.
+
+## Reproducing
+
+```bash
+# language models
+python3 tools/model-eval/eval_llm.py --server <llama-server> --models a.gguf b.gguf --out tools/model-eval/results
+# embeddings
+python3 tools/model-eval/eval_embed.py --server <llama-server> --model embeddinggemma-2-Q8_0.gguf
+# speech (needs FLEURS hi_in dev and fixtures from make_test_audio.py)
+python3 tools/speech-eval/eval_stt.py --cli <whisper-cli> --models *.bin --fleurs <dir> --synthetic <dir> --out tools/speech-eval/results
+```

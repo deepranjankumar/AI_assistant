@@ -17,3 +17,6 @@ keystore.properties
 *.apk
 *.aab
 __pycache__/
+dist/
+models/
+release.jks

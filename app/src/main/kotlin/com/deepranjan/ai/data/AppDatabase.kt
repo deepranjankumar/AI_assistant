@@ -40,6 +40,10 @@ abstract class AppDatabase : RoomDatabase() {
                 .build()
         }
 
+        /** Unencrypted file database for JVM persistence tests (same schema and queries, no SQLCipher library on the JVM). */
+        fun plainFileForTests(context: Context, name: String): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+
         /** Unencrypted in-memory database for JVM tests, where the SQLCipher native library is not available. */
         fun inMemoryForTests(context: Context): AppDatabase =
             Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()

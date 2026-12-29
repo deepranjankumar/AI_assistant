@@ -1,0 +1,22 @@
+{
+  "comment": "Model files used by the app, with the SHA-256 each must match. Kept identical to app/.../ai/ModelCatalog.kt (a unit test fails if they differ).",
+  "models": [
+    {"id": "llm-gemma4-e2b", "kind": "LLM", "recommended": true, "files": [
+      {"name": "gemma-4-E2B-it-Q4_K_M.gguf", "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf", "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8", "bytes": 3106738272}]},
+    {"id": "llm-qwen35-2b", "kind": "LLM", "recommended": false, "files": [
+      {"name": "Qwen3.5-2B-Q4_K_M.gguf", "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf", "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", "bytes": 1280835840}]},
+    {"id": "embed-gemma2", "kind": "EMBEDDING", "recommended": true, "files": [
+      {"name": "embeddinggemma-2-Q8_0.gguf", "url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf", "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135", "bytes": 309855456}]},
+    {"id": "stt-hindi-small", "kind": "STT", "recommended": true, "files": [
+      {"name": "ggml-hindi-small-q5_1.bin", "url": "https://huggingface.co/Manish881/voicyos-whisper-hindi-small-ggml/resolve/main/ggml-hindi-small-q5_1.bin", "sha256": "6813fed7ffa6c3fa14490c1f1788d2d8b6e3b7badf59a2f75fb4c5c21cf00f3f", "bytes": 190085487}]},
+    {"id": "stt-turbo", "kind": "STT", "recommended": false, "files": [
+      {"name": "ggml-large-v3-turbo-q5_0.bin", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin", "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "bytes": 574041195}]},
+    {"id": "tts-hi-pratham", "kind": "TTS", "recommended": true, "files": [
+      {"name": "vits-piper-hi_IN-pratham-medium.tar.bz2", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-pratham-medium.tar.bz2", "sha256": "2084d321e1d2752f2b64ed3012ba27751df01a80da46f52920098cdcb7e35648", "bytes": 67238438}]},
+    {"id": "tts-hi-priyamvada", "kind": "TTS", "recommended": false, "files": [
+      {"name": "vits-piper-hi_IN-priyamvada-medium.tar.bz2", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-priyamvada-medium.tar.bz2", "sha256": "399d91cc97eb288725633261f26b715f9a971e3bf7ec4fa1d7910cd0080d37eb", "bytes": 67240610}]},
+    {"id": "speaker-diar", "kind": "SPEAKER", "recommended": false, "files": [
+      {"name": "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2", "sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488", "bytes": 6958444},
+      {"name": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b", "bytes": 28281165}]}
+  ]
+}

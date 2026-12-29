@@ -1,0 +1,71 @@
+# Deepranjan AI
+
+A private executive assistant for Android that plans the day, remembers what matters, records and
+summarises meetings, and talks in Hindi. Everything, including the AI models, runs on the phone.
+There is no account, no cloud service and no paid API.
+
+- **Morning briefing** at 06:30: top three priorities, meetings, pending commitments, overdue work
+  and what to focus on, spoken in Hindi and shown in English.
+- **Assistant**: speak or type in Hindi, English or Hinglish. "कल मुझे distributor से मिलना है" becomes a
+  planned task; "Remind me to call the bank at 4 pm" becomes a reminder; questions are answered from
+  your own saved records.
+- **Meeting mode**: record (only when you start it, with a visible indicator), transcribe offline,
+  and get an English report with decisions, action items, owners, deadlines and risks.
+- **Evening review**: five questions, a daily performance report, and tomorrow's plan.
+- **Memory, projects, goals, tasks, reports**: stored in an encrypted database on the phone.
+
+Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 17. Minimum Android 12.
+
+## Status
+
+| What | State |
+|---|---|
+| Planning, review, reports, parsing, memory search, encryption logic | Built. 59 automated tests pass on a laptop. |
+| Android layer: database, alarms, restart recovery, assistant, model management | Built. 18 automated tests pass on a laptop against a simulated Android framework. |
+| Real AI models through the app's own native code | Built. 13 tests with the real models pass on a laptop (x86-64). |
+| Release APK (arm64) | Builds and is signed. |
+| On an Android emulator | See [docs/TESTING.md](docs/TESTING.md). |
+| **On the actual phone** | **Not tested.** No physical device was available during development. See the first-run checklist in [docs/INSTALL.md](docs/INSTALL.md). |
+
+[docs/TESTING.md](docs/TESTING.md) lists exactly what was run where, and what remains unverified.
+
+## Quick start
+
+```bash
+git clone --recurse-submodules <this repository>
+cd AI_Assistant
+scripts/setup-dev.sh            # once: Android SDK packages, native sources
+scripts/test.sh                 # unit tests
+scripts/build-android.sh        # dist/DeepranjanAI-release.apk
+scripts/deploy-android.sh       # install on the phone over USB
+scripts/install-models.sh --push   # download models on the laptop, verify, copy to the phone
+```
+
+On Windows use the `.ps1` script of the same name in PowerShell.
+
+Then on the phone: Settings > AI models > **Install copied files**. From that point the phone needs
+neither the laptop nor the internet.
+
+## Documentation
+
+| Document | For |
+|---|---|
+| [docs/INSTALL.md](docs/INSTALL.md) | Building, installing, getting the models onto the phone, first-run checklist |
+| [docs/USER_MANUAL.md](docs/USER_MANUAL.md) | Using the app day to day |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it is built and why |
+| [docs/MODEL_SELECTION.md](docs/MODEL_SELECTION.md) | Which models were chosen, with the measurements |
+| [docs/SECURITY.md](docs/SECURITY.md) | What is protected, how, and the limits |
+| [docs/TESTING.md](docs/TESTING.md) | Test results, separated by where they ran |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | When something does not work |
+| [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) | Libraries, models and their licences |
+
+## Layout
+
+```
+core/     Platform-independent logic (Kotlin/JVM): planning, parsing, review, reports, retrieval, encryption
+engine/   Native AI bridge: llama.cpp + whisper.cpp behind JNI, built for Android and for desktop tests
+app/      Android application: Compose UI, encrypted Room database, alarms, services, model manager
+scripts/  Setup, build, model installation, deployment, tests (Linux/macOS .sh and Windows .ps1)
+tools/    Model catalogue and the evaluation scripts and results behind the model choices
+third_party/  llama.cpp and whisper.cpp (git submodules, pinned)
+```
