@@ -15,9 +15,9 @@ Every result here says where it ran. Three places are possible:
 | Core logic (`:core:test`) | Laptop | **63 passed**, 0 failed |
 | Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **18 passed**, 0 failed |
 | Speech output parsing (`:engine:test`) | Laptop | **1 passed** |
-| Real models through the native bridge (`:engine:test` with models) | Laptop | EMULATOR_OR_ENGINE_PLACEHOLDER_ENGINE |
+| Real models through the native bridge (`:engine:test` with models) | Laptop | **12 passed**, 0 failed |
 | Android build: debug APK (arm64 + x86-64), release APK (arm64, signed) | Laptop | **Builds** |
-| On-device suite (`DeviceTest`) | Emulator | EMULATOR_PLACEHOLDER |
+| On-device suite (`DeviceTest`) | Emulator (Android 17, x86-64) | **9 passed**, 0 failed |
 | Anything | **Phone** | **Not run. No physical device was available.** |
 
 ## What each suite covers
@@ -87,7 +87,50 @@ Model accuracy measurements (word error rates, retrieval scores, model compariso
 found both speakers and attributed 99.2% of speaking time correctly
 (`tools/speech-eval/eval_diarization.py`, laptop, Python binding of the same library and models).
 
-EMULATOR_SECTION_PLACEHOLDER
+## On an Android 17 emulator
+
+The on-device suite (`app/src/androidTest/.../DeviceTest.kt`) was run on the Android emulator with
+an **Android 17 (API 37) x86-64 system image**.
+
+How it was run matters for reading the results. The development machine gives no access to
+hardware virtualisation, so the emulator ran in pure software CPU emulation, many times slower
+than a real device. Android's own watchdog kept killing the system process for being slow until
+the image's timeout multiplier was raised (`ro.hw_timeout_multiplier=50`, possible because the
+image is a debug build). After that the system was stable and the suite ran. Consequences:
+
+- **Timings from the emulator mean nothing** (the language model produced 0.67 tokens per second
+  there).
+- It is an x86-64 system. It exercises Android itself (keystore, storage, alarms, permissions,
+  library loading, the app starting), not the phone's ARM processor.
+
+Result of the final run: **9 of 9 passed** (`OK (9 tests)`, 13 minutes).
+
+| Test | What it shows on a real Android system | Result |
+|---|---|---|
+| Keystore encryption | A key generated in the Android Keystore encrypts and decrypts; ciphertext differs each time; a recording stream round-trips and a cut-short file is readable up to its last chunk; the database key is stable and never stored in the clear | Passed |
+| Database file on disk | After saving a task, the database file and its write-ahead log contain neither the task text nor a plain SQLite header | Passed |
+| Native AI libraries | The language-model library loads, a CPU backend is selected at run time, and the speech library runs voice-activity detection with the model bundled in the APK | Passed |
+| System alarms | After scheduling, `dumpsys alarm` lists the briefing and review alarms for the app; exact alarms are permitted | Passed |
+| Assistant and isolation self-test | A typed request becomes a reminder; the in-app network isolation test passes with 0 bytes sent and 0 received | Passed |
+| Backup | The backup file does not contain the data in clear text; a wrong password opens nothing; with the password, the database inside opens with SQLCipher and contains the saved task | Passed |
+| App starts | The main screen opens, the dashboard is drawn, and the Tasks section opens | Passed |
+| Language model inside the app | A small GGUF model loads through the Android build of the native bridge, generates text, and produces JSON under a schema constraint | Passed |
+| Speech recognition inside the app | A small Whisper model transcribes an English clip correctly ("And so my fellow Americans ask not what your country can do for you...") | Passed |
+
+The last two used deliberately tiny models (SmolLM2 135M, Whisper tiny) pushed to the emulator, to
+prove the Android code path. The models the app is meant to use were run on the laptop only.
+
+What the emulator run found and what was done about it:
+
+| Finding | Kind | Action |
+|---|---|---|
+| Backup export failed: it wrote a temporary unencrypted copy through SQLCipher's attach/export, and that copy was never created on Android | **Real bug** | Backup redesigned: the already-encrypted database file plus its key go into the password-encrypted archive; no unencrypted copy exists at any point. The test now opens the backup and reads the data back with SQLCipher. |
+| Speech recognition crashed (segmentation fault in whisper.cpp's audio pre-processing) | Emulator artifact, as far as can be determined | The faulting instruction reads 8 bytes on a real processor; the software-emulated CPU reads 16, running past a buffer that Android places against a guard page. The same code and audio are clean under AddressSanitizer on real hardware. Auto-vectorisation is now off for whisper.cpp on x86-64 Android only (an ABI used solely by emulators). The arm64 build is unchanged. This cannot be fully confirmed without the phone. |
+| "App starts" test failed after the dashboard had appeared | Test defect | The test tapped the text "Tasks", which matched both the bottom tab and the closed side menu. Fixed in the test. |
+
+Not covered on the emulator: the microphone (the emulator had no audio input), text-to-speech,
+meeting recording, speaker separation, and model download.
+
 
 ## Not verified
 
@@ -95,7 +138,7 @@ These could not be checked without the phone. They are the things to look at fir
 
 | Item | Why it matters | How to check |
 |---|---|---|
-| The app on the phone's ARM processor at all | All AI tests ran on x86-64. The arm64 libraries compile and are packaged, but have never executed. | INSTALL.md first-run checklist, steps 1-6 |
+| The app on the phone's ARM processor at all | Everything ran on x86-64 (laptop and emulator). The arm64 libraries compile, are packaged with all their dependencies, are aligned for 16 KB pages and export every entry point (checked statically), but have never executed. | INSTALL.md first-run checklist, steps 1-6 |
 | Speed of the language model on the Dimensity 7350 Pro | Decides whether replies take seconds or minutes | Settings > AI > Measure speed |
 | Memory on 8 GB | The model may be reloaded often, or the app killed, if RAM is short | Use the app for a while; `adb shell dumpsys meminfo com.deepranjan.ai` |
 | Heat and battery during long transcription | A one-hour meeting is a long, CPU-heavy job | Record a long meeting while charging |
@@ -106,9 +149,9 @@ These could not be checked without the phone. They are the things to look at fir
 | Briefing and reminders arriving on time under Nothing OS battery management | Manufacturer behaviour differs from stock Android | Checklist steps 11-12 |
 | Spoken briefing from a locked phone | Depends on Android allowing background audio at that moment | Checklist step 11 |
 | Model download inside the app | The download code was not exercised against the real servers from a device (the laptop script was) | Download one small model with offline lock off |
-| Backup restore | Export is covered by the device suite; restore needs a manual check | Create a backup, delete data, restore |
-| Windows scripts (`.ps1`) | Written but never executed (development was on Linux) | Run them |
-| Screens beyond the dashboard and task list | Only the first two are opened by an automated test | Use the app |
+| Backup restore through the screen | The suite verifies that a backup opens and its database is readable; the restore button itself (replace data, restart) was not exercised | Create a backup, delete data, restore |
+| Windows scripts (`.ps1`) | Checked for syntax with PowerShell's parser, never executed (development was on Linux) | Run them |
+| Screens beyond the dashboard and task list | Only those two are opened by an automated test; the others compile and their logic is tested, but nobody has looked at them | Use the app |
 
 ## Running the tests
 

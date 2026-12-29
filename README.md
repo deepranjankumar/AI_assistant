@@ -24,7 +24,7 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 | Android layer: database, alarms, restart recovery, assistant, model management | Built. 18 automated tests pass on a laptop against a simulated Android framework. |
 | Real AI models through the app's own native code | Built. 12 tests with the real models pass on a laptop (x86-64). |
 | Release APK (arm64) | Builds and is signed. |
-| On an Android emulator | See [docs/TESTING.md](docs/TESTING.md). |
+| On an Android 17 emulator (x86-64, software-emulated) | 9 on-device tests pass: keystore encryption, encrypted database file, native AI libraries, alarms, isolation self-test, backup, app start, language model and speech recognition inside the app. |
 | **On the actual phone** | **Not tested.** No physical device was available during development. See the first-run checklist in [docs/INSTALL.md](docs/INSTALL.md). |
 
 [docs/TESTING.md](docs/TESTING.md) lists exactly what was run where, and what remains unverified.

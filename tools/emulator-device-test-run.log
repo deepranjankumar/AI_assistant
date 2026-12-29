@@ -1,0 +1,56 @@
+state: boot=1 14:13:23
+--- install app 14:13:23
+Success
+--- install tests 14:14:05
+Success
+--- instrumentation 14:14:49
+INSTRUMENTATION_STATUS: test=a_keystoreEncryptionProtectsDataAndSurvivesTruncation
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=a_keystoreEncryptionProtectsDataAndSurvivesTruncation
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=b_databaseFileOnDiskIsEncrypted
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=b_databaseFileOnDiskIsEncrypted
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=c_nativeAiLibrariesLoadOnAndroid
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=c_nativeAiLibrariesLoadOnAndroid
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=d_alarmsAreRegisteredWithTheSystem
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=d_alarmsAreRegisteredWithTheSystem
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=e_assistantAndIsolationSelfTestWorkWithNoNetworkUse
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=e_assistantAndIsolationSelfTestWorkWithNoNetworkUse
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=f2_backupIsEncryptedAndCanBeOpenedOnlyWithThePassword
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=f2_backupIsEncryptedAndCanBeOpenedOnlyWithThePassword
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=f_appStartsAndShowsTheDashboard
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=f_appStartsAndShowsTheDashboard
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=g_languageModelRunsOnAndroidIfPresent
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=g_languageModelRunsOnAndroidIfPresent
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=h_speechRecognitionRunsOnAndroidIfPresent
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=h_speechRecognitionRunsOnAndroidIfPresent
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 780.337
+OK (9 tests)
+--- instrumentation exit 0 14:29:20
+12-29 13:59:45.976  5363  5412 I System.out: DEVICE-TEST system info: CPU : SSE3 = 1 | SSSE3 = 1 | REPACK = 1 | 
+12-29 14:00:06.753  5363  5412 I System.out: DEVICE-TEST voice activity regions: 1
+12-29 14:00:19.297  5363  5412 I System.out: DEVICE-TEST exact alarms allowed: true
+12-29 14:00:43.174  5363  5412 I System.out: DEVICE-TEST isolation:
+12-29 14:06:54.084  5363  5412 I System.out: DEVICE-TEST generated: 'Hello!' 2 tokens at 0.67 tok/s
+12-29 14:16:46.616  5876  5891 I System.out: DEVICE-TEST system info: CPU : SSE3 = 1 | SSSE3 = 1 | REPACK = 1 | 
+12-29 14:16:51.545  5876  5891 I System.out: DEVICE-TEST voice activity regions: 1
+12-29 14:16:54.233  5876  5891 I System.out: DEVICE-TEST exact alarms allowed: true
+12-29 14:16:59.206  5876  5891 I System.out: DEVICE-TEST isolation:
+12-29 14:24:12.965  5876  5891 I System.out: DEVICE-TEST generated: 'Hello!' 2 tokens at 0.76 tok/s
+12-29 14:29:17.161  5876  5891 I System.out: DEVICE-TEST heard: [en] And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.
