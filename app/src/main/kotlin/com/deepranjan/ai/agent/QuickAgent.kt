@@ -1,0 +1,97 @@
+package com.deepranjan.ai.agent
+
+import com.deepranjan.ai.ai.AssistantReply
+import com.deepranjan.ai.core.agent.AppNames
+import com.deepranjan.ai.core.agent.Confirmation
+import com.deepranjan.ai.core.agent.QuickCommand
+import com.deepranjan.ai.core.agent.QuickCommandParser
+import com.deepranjan.ai.core.nlp.DateTimeParser
+import com.deepranjan.ai.core.speech.HindiSpeech
+import com.deepranjan.ai.data.AppSettings
+import com.deepranjan.ai.data.SettingsStore
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Answers the small everyday requests ([QuickCommand]) at once, without any AI model. */
+class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
+    /** An alarm or timer was asked for without saying when. */
+    private var asking: QuickCommand? = null
+    private var askedAt = 0L
+    val hasPending: Boolean get() = asking != null && System.currentTimeMillis() - askedAt < 60_000
+    fun cancelPending() { asking = null }
+
+    suspend fun handle(said: String, now: LocalDateTime): AssistantReply? {
+        val s = settings.get()
+        val open = asking.takeIf { hasPending }
+        asking = null
+        val fresh = QuickCommandParser.parse(said, now)
+        if (open != null && Confirmation.parse(said) == false) return AssistantReply("Okay, nothing was set.", "ठीक है, रहने दिया।")
+        if (open != null && fresh == null) {
+            // The answer to "for when?".
+            val cmd = if (open is QuickCommand.Timer) DateTimeParser.durationSeconds(said)?.let { QuickCommand.Timer(it) }
+                else DateTimeParser.parse(said, now).time?.let { QuickCommand.Alarm(it) }
+            return cmd?.let { run(it, s, now) }
+        }
+        return fresh?.let { run(it, s, now) }
+    }
+
+    private fun ask(cmd: QuickCommand, en: String, hi: String): AssistantReply {
+        asking = cmd; askedAt = System.currentTimeMillis()
+        return AssistantReply(en, hi, needsConfirmation = true, wantsWords = true)
+    }
+
+    private fun run(cmd: QuickCommand, s: AppSettings, now: LocalDateTime): AssistantReply {
+        val name = s.planner.userName; val hi = s.planner.userNameHi
+        // Opening other apps is acting on the phone; it follows the same switch as calls and messages.
+        if (cmd is QuickCommand.OpenApp || cmd is QuickCommand.Navigate || cmd is QuickCommand.WebSearch) {
+            if (!s.phoneActions) return AssistantReply("Phone actions are switched off. Turn them on in Settings > Phone actions to let me open apps.", "$hi, फ़ोन एक्शन अभी बंद हैं। सेटिंग्स में चालू कीजिए।")
+            if (phone.locked()) return AssistantReply("Unlock the phone first.", "$hi, पहले फ़ोन अनलॉक कीजिए।")
+        }
+        return when (cmd) {
+            QuickCommand.TellTime -> AssistantReply("It is ${now.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))}.", "अभी ${HindiSpeech.time(now.toLocalTime()).removeSuffix(" पर")} हुए हैं।")
+            QuickCommand.TellDate -> AssistantReply("Today is ${now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH))}.", "आज ${HindiSpeech.weekday(now.toLocalDate())}, ${HindiSpeech.date(now.toLocalDate())} है।")
+            QuickCommand.Battery -> phone.battery()?.let { (p, charging) ->
+                AssistantReply("The battery is at $p%${if (charging) " and charging" else ""}.", "बैटरी $p प्रतिशत है${if (charging) " और चार्ज हो रही है" else ""}।")
+            } ?: AssistantReply("The phone does not report its battery level.", "$hi, बैटरी का पता नहीं चल पाया।")
+            is QuickCommand.Alarm -> {
+                val t = cmd.time ?: return ask(cmd, "For what time?", "कितने बजे का अलार्म लगाऊँ?")
+                val shown = t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+                if (phone.alarm(t.hour, t.minute)) AssistantReply("Alarm set for $shown.", "${HindiSpeech.time(t).removeSuffix(" पर")} का अलार्म लगा दिया।") else notOnScreen("set the alarm", hi)
+            }
+            is QuickCommand.Timer -> {
+                val sec = cmd.seconds ?: return ask(cmd, "For how long?", "कितनी देर का टाइमर लगाऊँ?")
+                if (phone.timer(sec)) AssistantReply("Timer set for ${lengthEn(sec)}.", "${lengthHi(sec)} का टाइमर शुरू कर दिया।") else notOnScreen("set the timer", hi)
+            }
+            is QuickCommand.Torch -> if (phone.torch(cmd.on)) AssistantReply("Torch ${if (cmd.on) "on" else "off"}.", if (cmd.on) "टॉर्च जला दी।" else "टॉर्च बंद कर दी।")
+                else AssistantReply("The torch could not be switched. Another app may be using the camera.", "$hi, टॉर्च नहीं चल पाई।")
+            is QuickCommand.Volume -> if (phone.volume(cmd.change)) when (cmd.change) {
+                QuickCommand.Volume.Change.UP -> AssistantReply("Volume up.", "आवाज़ बढ़ा दी।")
+                QuickCommand.Volume.Change.DOWN -> AssistantReply("Volume down.", "आवाज़ कम कर दी।")
+                QuickCommand.Volume.Change.MUTE -> AssistantReply("Media sound off.", "आवाज़ बंद कर दी।")
+                QuickCommand.Volume.Change.MAX -> AssistantReply("Volume at maximum.", "आवाज़ पूरी कर दी।")
+            } else AssistantReply("The volume could not be changed (Do Not Disturb may be on).", "$hi, आवाज़ नहीं बदल पाई।")
+            is QuickCommand.Media -> { phone.media(cmd.key); AssistantReply(when (cmd.key) {
+                QuickCommand.Media.Key.PLAY -> "Playing."; QuickCommand.Media.Key.PAUSE -> "Paused."; QuickCommand.Media.Key.NEXT -> "Next song."; QuickCommand.Media.Key.PREVIOUS -> "Previous song." }, "ठीक है।", endsTurn = true) }
+            is QuickCommand.OpenApp -> {
+                val app = AppNames.find(cmd.name, phone.apps()) ?: return AssistantReply("I could not find an app called \"${cmd.name}\".", "$hi, ${cmd.name} नाम का ऐप नहीं मिला।")
+                if (phone.open(app)) AssistantReply("Opening $app.", "$app खोल रहा हूँ।", endsTurn = true) else notOnScreen("open $app", hi)
+            }
+            is QuickCommand.Navigate -> if (phone.navigate(cmd.place)) AssistantReply("Showing the way to ${cmd.place}.", "${cmd.place} का रास्ता दिखा रहा हूँ।", endsTurn = true) else notOnScreen("open the map", hi)
+            is QuickCommand.WebSearch -> if (phone.search(cmd.query)) AssistantReply("Searching the web for \"${cmd.query}\" in your browser.", "ब्राउज़र में खोज रहा हूँ।", endsTurn = true) else notOnScreen("open the browser", hi)
+            is QuickCommand.SmallTalk -> when (cmd.kind) {
+                QuickCommand.SmallTalk.Kind.HELLO -> AssistantReply("Hello $name. What can I do for you?", HindiSpeech.greeting(now.toLocalTime(), hi) + " बताइए, क्या करूँ?")
+                QuickCommand.SmallTalk.Kind.THANKS -> AssistantReply("You are welcome.", "आपका स्वागत है $hi।", endsTurn = true)
+                QuickCommand.SmallTalk.Kind.WHO -> AssistantReply("I am Deep, your personal assistant. I plan your day, remember things, call people and answer messages for you.", "मैं दीप हूँ, आपका निजी सहायक। मैं आपका दिन प्लान करता हूँ, बातें याद रखता हूँ, कॉल करता हूँ और मैसेज के जवाब देता हूँ।")
+                QuickCommand.SmallTalk.Kind.BYE -> AssistantReply("Okay.", "ठीक है।", endsTurn = true)
+            }
+        }
+    }
+
+    private fun notOnScreen(what: String, hi: String) = AssistantReply(
+        "I could not $what. Android allows it only while the assistant is on screen: unlock the phone and use the assistant button, or make Deepranjan AI the phone's assistant app.",
+        "$hi, यह अभी नहीं हो पाया। फ़ोन अनलॉक करके दोबारा कहिए।")
+
+    private fun lengthEn(s: Int) = listOfNotNull((s / 3600).takeIf { it > 0 }?.let { "$it hour${if (it > 1) "s" else ""}" }, (s % 3600 / 60).takeIf { it > 0 }?.let { "$it minute${if (it > 1) "s" else ""}" }, (s % 60).takeIf { it > 0 }?.let { "$it seconds" }).joinToString(" ")
+    private fun lengthHi(s: Int) = listOfNotNull((s / 3600).takeIf { it > 0 }?.let { "$it घंटे" }, (s % 3600 / 60).takeIf { it > 0 }?.let { "$it मिनट" }, (s % 60).takeIf { it > 0 }?.let { "$it सेकंड" }).joinToString(" ")
+}

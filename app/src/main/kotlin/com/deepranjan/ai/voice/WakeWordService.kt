@@ -22,6 +22,8 @@ import androidx.core.content.ContextCompat
 import com.deepranjan.ai.App
 import com.deepranjan.ai.AppGraph
 import com.deepranjan.ai.MainActivity
+import com.deepranjan.ai.assist.AssistActivity
+import com.deepranjan.ai.assist.AssistBridge
 import com.deepranjan.ai.ai.ModelKind
 import com.deepranjan.ai.automation.Notifications
 import com.deepranjan.ai.core.agent.WakeCapture
@@ -157,6 +159,9 @@ class WakeWordService : Service() {
             state.update { it.copy(checks = it.checks + 1) }
             WakeGate.matches(heard)
         }
+        // The next request may come at any moment: the speech model is loaded now and stays.
+        graph.ai.alwaysHearing = true
+        scope.launch { graph.ai.prepareToHear() }
         try {
             status("Say \"Hey Deep\"")
             while (scope.isActive) {
@@ -167,6 +172,7 @@ class WakeWordService : Service() {
                 status("Say \"Hey Deep\"")
             }
         } finally {
+            graph.ai.alwaysHearing = false
             gateModel.close()
         }
     }
@@ -211,33 +217,55 @@ class WakeWordService : Service() {
         scope.launch { delay(400); t.release() }
     }
 
+    /**
+     * Hands the exchange to the assistant sheet, like pressing the assistant button, and waits until
+     * it is over. False when that is not possible (phone locked or screen off, or this app is not the
+     * phone's assistant): the exchange is then by voice alone.
+     */
+    private suspend fun inSheet(said: String): Boolean {
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked || !getSystemService(android.os.PowerManager::class.java).isInteractive) return false
+        val before = AssistActivity.lastStarted
+        if (!AssistBridge.open(said)) return false
+        var waited = 0
+        while (AssistActivity.lastStarted == before && waited < 3_000) { delay(50); waited += 50 }
+        // Did not appear: take the request back, so that it is not carried out a second time later.
+        if (AssistActivity.lastStarted == before && AssistBridge.take() != null) return false
+        status("Talking to you")
+        delay(500)
+        while (AssistActivity.showing) delay(200)
+        return true
+    }
+
     /** One request and its answer, including the yes/no the assistant may ask for. */
     private suspend fun turn(graph: AppGraph, audio: FloatArray) {
         status("Listening to you")
+        scope.launch { runCatching { graph.speaker.prepare() } }
         val heard = graph.ai.transcribeCommand(audio).text.trim()
         val said = when (val d = WakeDecision.decide(heard, audio.size.toFloat() / Audio.SAMPLE_RATE)) {
             // The full speech model did not hear anything meant for the assistant: a false alarm, nothing happens.
             WakeDecision.Result.Ignore -> { state.update { it.copy(lastHeard = "Ignored (not for me): $heard") }; return }
             is WakeDecision.Result.Request -> d.text
             WakeDecision.Result.AskForRequest -> {
+                if (inSheet("")) return
                 // Only the wake words were spoken: signal, then take the request.
                 chime()
-                val more = graph.recorder.record(maxSeconds = 15, silenceSeconds = 1.3f)
+                val more = graph.recorder.record(maxSeconds = 15)
                 if (more.isEmpty()) return
                 graph.ai.transcribeCommand(more).text.trim().ifBlank { return }
             }
         }
         state.update { it.copy(lastHeard = said) }
+        if (inSheet(said)) return
         VoiceTurn(
             listen = {
                 status("Waiting for your answer")
                 chime(); delay(180)
-                val pcm = graph.recorder.record(maxSeconds = 15, silenceSeconds = 1.3f)
+                val pcm = graph.recorder.record(maxSeconds = 15, shortAnswer = true)
                 (if (pcm.isEmpty()) "" else graph.ai.transcribeCommand(pcm).text.trim()).also { t -> if (t.isNotBlank()) state.update { it.copy(lastHeard = t) } }
             },
-            handle = { status("Working on: ${it.take(40)}"); graph.assistant.handle(it, viaVoice = true) },
+            handle = { said, sentence -> status("Working on: ${said.take(40)}"); graph.assistant.handle(said, viaVoice = true, onSentence = sentence) },
             speak = { graph.speaker.speak(it) },
-            cancelPending = { graph.deviceAgent.cancelPending() }
+            cancelPending = { graph.cancelQuestions() }
         ).run(said)
     }
 }

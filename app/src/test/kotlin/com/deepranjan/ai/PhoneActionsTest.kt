@@ -250,7 +250,7 @@ class PhoneActionsTest {
         val spoken = ArrayList<String>()
         val queue = ArrayDeque(heard.toList())
         val end = runBlocking {
-            VoiceTurn(listen = { queue.removeFirstOrNull() ?: "" }, handle = { graph.assistant.handle(it, viaVoice = true, now = NOW) },
+            VoiceTurn(listen = { queue.removeFirstOrNull() ?: "" }, handle = { said, sentence -> graph.assistant.handle(said, viaVoice = true, now = NOW, onSentence = sentence) },
                 speak = { spoken += it }, cancelPending = { graph.deviceAgent.cancelPending() }).run(first)
         }
         return end to spoken

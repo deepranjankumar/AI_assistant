@@ -209,7 +209,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ctx.startActivity(com.deepranjan.ai.assist.AssistActivity.intent(ctx)) }) { Text("Try it now") }
             }
-            Toggle("Allow on the lock screen", "Off: on a locked phone it asks you to unlock first. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }
+            Toggle("Keep listening after an answer", "After answering, it listens five more seconds, so you can ask the next thing without pressing anything.", s.followUps) { v -> vm.updateSettings { it.copy(followUps = v) } }
+            Toggle("Allow on the lock screen", "Off: on a locked phone the assistant button asks you to unlock first, and \"Hey Deep\" does not read or send messages. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }
 
             Spacer(Modifier.height(8.dp))
             Text("Hands-free (optional)", style = MaterialTheme.typography.titleSmall)
@@ -266,7 +267,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(wipeModels, { wipeModels = it }); Text("Also delete downloaded AI models") }
             TextButton(onClick = { confirmWipe = true }) { Text("Delete everything", color = Accent) }
         }
-        Muted("Deepranjan AI 1.0.0 · runs entirely on this device · see the About and licences document in the project for the models and libraries used.")
+        Muted("Deepranjan AI ${com.deepranjan.ai.BuildConfig.VERSION_NAME} · runs entirely on this device · see the About and licences document in the project for the models and libraries used.")
         Spacer(Modifier.height(16.dp))
     }
 

@@ -3,7 +3,9 @@ package com.deepranjan.ai
 import com.deepranjan.ai.agent.AndroidContacts
 import com.deepranjan.ai.agent.AndroidDialer
 import com.deepranjan.ai.agent.AndroidMail
+import com.deepranjan.ai.agent.AndroidPhoneControl
 import com.deepranjan.ai.agent.DeviceAgent
+import com.deepranjan.ai.agent.QuickAgent
 import com.deepranjan.ai.agent.MessageInbox
 import android.app.Application
 import android.content.ComponentCallbacks2
@@ -58,8 +60,13 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     val recorder = CommandRecorder(context)
     val backup = BackupManager(context)
     /** Acts on the phone when told to (calls, message replies, email). Off until switched on in Settings. */
-    val deviceAgent = DeviceAgent(AndroidContacts(context), AndroidDialer(context), MessageInbox.also { it.init(context) }, AndroidMail(context), ai, settings)
-    val assistant = Assistant(repo, ai, memory, planner, settings, deviceAgent) { scheduler.scheduleReminders() }
+    val deviceAgent = DeviceAgent(AndroidContacts(context), AndroidDialer(context), MessageInbox.also { it.init(context) }, AndroidMail(context), ai, settings,
+        locked = { context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked })
+    /** Time, alarms, torch, opening apps: the everyday requests. */
+    val quickAgent = QuickAgent(AndroidPhoneControl(context), settings)
+    /** Drops every question that is still open: silence is never a yes. */
+    fun cancelQuestions() { deviceAgent.cancelPending(); quickAgent.cancelPending() }
+    val assistant = Assistant(repo, ai, memory, planner, settings, deviceAgent, quickAgent) { scheduler.scheduleReminders() }
     val review = ReviewService(repo, ai, planner, settings) { scheduler.scheduleReminders() }
 
     fun databasePassphrase(): ByteArray = passphrase ?: ByteArray(0)
@@ -134,8 +141,7 @@ open class App : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // The app has left the screen or the system wants memory back: release idle models rather than be killed.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) graph.ai.onMemoryPressure()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) graph.ai.onLeftScreen()
     }
 
     override fun onLowMemory() {

@@ -39,7 +39,10 @@ import com.deepranjan.ai.meeting.MeetingRecordingService
 import com.deepranjan.ai.security.IsolationResult
 import com.deepranjan.ai.security.NetworkIsolation
 import com.deepranjan.ai.voice.MicrophonePermissionMissing
+import com.deepranjan.ai.voice.SpokenReply
 import com.deepranjan.ai.voice.TtsStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -118,9 +121,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy.value = true; partial.value = ""
             try {
-                val reply = g.assistant.handle(text, viaVoice) { partial.value = it }
-                awaitingAnswer.value = reply.needsConfirmation
-                if (settings.value.speakReplies) speak(reply.speechHi)
+                if (viaVoice && settings.value.speakReplies) answerAloud(text)
+                else {
+                    val reply = g.assistant.handle(text, viaVoice) { partial.value = it }
+                    awaitingAnswer.value = reply.needsConfirmation && !reply.wantsWords
+                    if (settings.value.speakReplies) speak(reply.speechHi)
+                }
             } catch (e: Exception) {
                 toast("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
             } finally {
@@ -129,6 +135,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A spoken request: the answer is spoken sentence by sentence while it is still being written. Returns when it is written. */
+    private suspend fun answerAloud(text: String) {
+        val written = CompletableDeferred<Unit>()
+        speakJob?.cancel()
+        speakJob = viewModelScope.launch {
+            try {
+                SpokenReply.run(speak = { speaking.value = true; if (!g.speaker.speak(it)) noVoice() },
+                    onReply = { awaitingAnswer.value = it.needsConfirmation && !it.wantsWords; written.complete(Unit) }) { sentence ->
+                    g.assistant.handle(text, true, onSentence = sentence) { partial.value = it }
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { toast("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
+            } finally { speaking.value = false; written.complete(Unit) }
+        }
+        written.await()
+    }
+
+    private fun noVoice() = toast("No offline Hindi voice is available. Install one in Settings > AI models, or add a Hindi voice in the phone's text-to-speech settings.")
+
     fun listen() {
         if (listening.value || busy.value) return
         stopSpeaking()
@@ -136,7 +161,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             listening.value = true
             try {
                 if (!g.ai.sttAvailable()) { toast("No speech recognition model is installed. Add one in Settings > AI models."); return@launch }
-                val pcm = g.recorder.record()
+                // The models and the voice are made ready while the user is still speaking.
+                g.scope.launch { g.ai.prepareToHear() }
+                g.scope.launch { runCatching { g.speaker.prepare() } }
+                val pcm = g.recorder.record(shortAnswer = awaitingAnswer.value)
                 listening.value = false
                 if (pcm.isEmpty()) { toast("I did not hear anything."); return@launch }
                 busy.value = true
@@ -163,11 +191,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         speakJob = viewModelScope.launch {
             speaking.value = true
             try {
-                if (!g.speaker.speak(textHi)) toast("No offline Hindi voice is available. Install one in Settings > AI models, or add a Hindi voice in the phone's text-to-speech settings.")
+                if (!g.speaker.speak(textHi)) noVoice()
             } finally { speaking.value = false }
         }
     }
 
+    /** Stops the voice, and the answer too when it is still being written. */
     fun stopSpeaking() { g.speaker.stop(); speakJob?.cancel(); speaking.value = false }
     fun cancelGeneration() = g.ai.cancelGeneration()
     /** The phone's temperature as the heat protection sees it, for the Settings screen. */

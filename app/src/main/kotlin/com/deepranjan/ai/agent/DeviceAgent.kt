@@ -70,7 +70,9 @@ class DeviceAgent(
     var messages: MessageSource,
     var mail: MailComposer,
     private val ai: AiRuntime,
-    private val settings: SettingsStore
+    private val settings: SettingsStore,
+    /** Whether the phone is locked: other people's messages are private until it is unlocked. */
+    var locked: () -> Boolean = { false }
 ) {
     private sealed interface Pending {
         data class SendReply(val message: IncomingMessage, val draft: String) : Pending
@@ -98,6 +100,9 @@ class DeviceAgent(
         if (!s.phoneActions) return AssistantReply(
             "Phone actions are switched off. Turn them on in Settings > Phone actions to let me call, read and answer messages, and prepare email.",
             "${s.planner.userNameHi}, फ़ोन एक्शन अभी बंद हैं। सेटिंग्स में फ़ोन एक्शन चालू कीजिए।")
+        if (cmd !is DeviceCommand.Call && !s.assistWhenLocked && locked()) return AssistantReply(
+            "Unlock the phone first. On a locked phone I do not read or send messages, unless you allow it in Settings > Phone actions > Allow on the lock screen.",
+            "${s.planner.userNameHi}, मैसेज के लिए पहले फ़ोन अनलॉक कीजिए।")
         return when (cmd) {
             is DeviceCommand.Call -> call(cmd, s)
             is DeviceCommand.Reply -> reply(cmd, s)
@@ -222,7 +227,7 @@ class DeviceAgent(
     }
 
     private fun place(name: String, number: String, s: AppSettings): AssistantReply =
-        if (dialer.call(number)) AssistantReply("Calling $name ($number).", "$name को कॉल कर रहा हूँ।")
+        if (dialer.call(number)) AssistantReply("Calling $name ($number).", "$name को कॉल कर रहा हूँ।", endsTurn = true)
         else AssistantReply("The call to $name could not be started.", "${s.planner.userNameHi}, $name को कॉल नहीं लग पाया।")
 
     // ------------------------------------------------------------------ messages

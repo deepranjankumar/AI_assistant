@@ -13,10 +13,10 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **86 passed**, 0 failed |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **40 passed**, 0 failed |
+| Core logic (`:core:test`) | Laptop | **91 passed**, 0 failed |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **47 passed**, 0 failed |
 | Speech output parsing (`:engine:test`) | Laptop | **1 passed** |
-| Real models through the native bridge (`:engine:test` with models) | Laptop | **15 passed**, 0 failed |
+| Real models through the native bridge (`:engine:test` with models) | Laptop | 1.0.0: **15 passed**, 0 failed. 1.1.0: the 3 tests of streaming, interruption and spoken answers **passed** with Gemma 4 E2B; the other 14 were not repeated |
 | Android build: debug APK (arm64 + x86-64), release APK (arm64, signed) | Laptop | **Builds** |
 | Production models on the phone's processor type (`scripts/arm64-check.sh`) | ARM emulation | **6 of 6 checks passed** |
 | On-device suite (`DeviceTest`) | Emulator (Android 17, x86-64) | **9 passed**, 0 failed |
@@ -26,7 +26,7 @@ Every result here says where it ran. Three places are possible:
 
 ## What each suite covers
 
-### Core logic: 86 tests, laptop
+### Core logic: 91 tests, laptop
 
 | Area | Examples of what is checked |
 |---|---|
@@ -47,8 +47,12 @@ Every result here says where it ran. Three places are possible:
 | Yes and no | "ok", "हाँ", "भेज दो", "send it" are yes; "नहीं", "मत भेजो", "cancel" are no; "make it shorter" is neither |
 | Wake words | The first check goes by sound ("He Deep", "Head deep", "hédip", "HD" pass; "Hello, how are you" does not); the wake words are removed from what the speech model wrote however it spelled them; overheard talk is ignored unless it is an unmistakable phone command; the listener checks each utterance once, ignores clicks, and costs nothing in silence |
 | Heat protection | Work stops at the limit and stays stopped until 3 °C cooler; "off" leaves Android's own severe-heat level in force; work is not started on a hot phone; work that is running is cut off within four seconds of the limit and its half-finished result is not used; work made of several steps is stopped at every step; work that ignores the stop is reported as stuck after ten seconds (which is when the app closes its process); the user is told once when it has cooled; the messages state the measured temperature and when it works again |
+| Spoken answers (1.1.0) | A quick answer is spoken once; a slow one is acknowledged after 1.8 s; sentences are spoken in order while the rest is written; a failure is reported; interrupting stops both the answer and the voice |
+| Assistant sheet (1.1.0) | It opens, pauses other sound, and gives the sound back when it closes |
+| Quick understanding | Reminders with a time and plain questions are understood without the model and the time is taken out of the title; incomplete reminders, requests, advice and statements are left to the model |
+| Speaking while writing | Text arriving letter by letter is cut into sentences; "10.30" and "Dr." do not end one; nothing is lost or said twice |
 
-### Android layer: 40 tests, laptop (Robolectric)
+### Android layer: 47 tests, laptop (Robolectric)
 
 These run the real application classes against Robolectric's simulation of the Android framework,
 with an unencrypted in-memory or file database (the SQLCipher library and the hardware keystore do
@@ -86,6 +90,12 @@ the whole suite was re-run with that date moved by a week to confirm nothing els
 day (one failure, a hard-coded expected date in a test, unrelated to the clock).
 
 ### Real models: laptop
+
+Added in 1.1.0, measured with Gemma 4 E2B, 4 threads: in one spoken answer the first sentence was
+ready after 4.7 s of 13.6 s. Reading that was interrupted kept what it had read, and the answer
+afterwards was identical to an uninterrupted one. The small Qwen 3.5 2B model cannot keep part of
+what it has read, so on it neither the warm-up nor repeated instructions save time.
+
 
 The app's own JNI bridge (`engine/src/main/cpp`), compiled for x86-64, driving the actual model
 files: Gemma 4 E2B Q4_K_M, EmbeddingGemma 2 Q8, Whisper small Hindi-tuned Q5, Whisper

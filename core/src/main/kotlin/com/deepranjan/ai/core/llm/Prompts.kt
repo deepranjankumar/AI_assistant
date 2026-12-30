@@ -66,11 +66,22 @@ object Prompts {
         },"required":["display_en","speech_hi"]}
     """.trimIndent()
 
+    /** The same answer with the spoken part first, so that it can be spoken while the rest is still being written. */
+    val spokenReplySchema = """
+        {"type":"object","properties":{
+          "speech_hi":{"type":"string"},
+          "display_en":{"type":"string"}
+        },"required":["speech_hi","display_en"]}
+    """.trimIndent()
+
     /** Fixed rules first (kept by the model between requests), then what changes: the time and the saved information. */
     fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
         You are $userName's private executive assistant, running fully offline on their phone.
-        Answer using ONLY the saved information given below. It is the complete record you have.
-        If the answer is not in it, say plainly that you do not have that saved. Never guess personal facts, names, dates or numbers.
+        About $userName, their people, business, plans, tasks and meetings: answer using ONLY the saved information given below. It is the complete record you have.
+        If such an answer is not in it, say plainly that you do not have that saved. Never guess personal facts, names, dates or numbers.
+        General knowledge questions, explanations, wording and advice: answer from what you know, briefly, and say so when you are not sure.
+        You have no internet: for news, weather, prices or anything else that changes, say that you cannot look it up.
+        Answer only what was asked; do not add other saved information.
         Lines marked [unconfirmed] were inferred, not stated by $userName; say so if you rely on them.
         Reply as one JSON object:
         - display_en: the answer in clear, concise English for the screen.

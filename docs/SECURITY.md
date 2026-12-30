@@ -75,7 +75,8 @@ Android's cloud backup and device-to-device transfer are switched off for this a
   start from the background.
 - **The assistant sheet** (opened by the phone's assistant gesture, a headset button or the
   quick-settings tile) records one request while it is on screen and stops when it closes or
-  leaves the screen. It is a normal foreground screen, so Android's microphone indicator shows.
+  leaves the screen. After an answer it listens five more seconds for the next request, with "Anything
+  else?" on screen; this can be switched off. It is a normal foreground screen, so Android's microphone indicator shows.
   On a locked phone it asks for the unlock first unless "Allow on the lock screen" is on.
 - **"Hey Deep" is off unless you switch it on** (Settings > Phone actions). While it is on, a
   foreground service keeps the microphone open: a notification with a Stop button stays visible
@@ -123,6 +124,7 @@ permission, which you grant and can take back at any time.
 | "Call papa" | Contacts, Phone | Contact names, numbers and email addresses, read when needed and never stored | A call placed through the phone's own calling app |
 | "Read my last message", "analyse my last message" | Notification access | Notifications of WhatsApp and WhatsApp Business only: sender and text. Kept in memory, not on disk | Nothing |
 | "Reply him ..." | Notification access | As above | The reply text, through that notification's own reply box. WhatsApp sends it, exactly as if you had typed it there |
+| "Open WhatsApp", directions, "google ..." | None | The names of the installed apps | Opens the app, map or browser. **The place or search words are handed to that app, which may use the internet** |
 | "Mail Verma ji that ..." | Contacts | The contact's email address | A filled-in email opened in your mail app. **You** press Send |
 
 Rules that are enforced in code, not left to a model:
@@ -138,6 +140,8 @@ Rules that are enforced in code, not left to a model:
   Two similar contacts, or a name that only roughly fits, are asked about. "Ask before every call"
   makes it always ask.
 - Email is never sent by the app.
+- On a locked phone messages are neither read out nor sent, and no app is opened, unless "Allow on the
+  lock screen" is on (opening apps always needs the unlock).
 - The app still makes no network connection of its own for any of this; the network isolation
   test counts its traffic and it must be zero.
 

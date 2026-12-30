@@ -15,7 +15,9 @@ import com.deepranjan.ai.data.SettingsStore
 import com.deepranjan.ai.engine.LlamaEmbedder
 import com.deepranjan.ai.engine.LlamaModel
 import com.deepranjan.ai.engine.Transcription
+import com.deepranjan.ai.engine.VoiceActivity
 import com.deepranjan.ai.engine.WhisperModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 data class AiStatus(
@@ -37,9 +40,10 @@ data class AiStatus(
 /**
  * Loads models when they are needed and lets go of them when they are not.
  *
- * An 8 GB phone cannot keep a language model and a speech model resident together and stay
- * pleasant to use, so only one of the two is ever loaded; the other is released first. Models are
- * also released after a short idle period and when the system reports memory pressure.
+ * A spoken request needs both the speech model and the language model, and loading either takes
+ * seconds, so the usual small speech model stays loaded beside the language model. When memory is
+ * short, or the speech model is a large one, only one of the two is kept, as is the case for long
+ * recordings. Models are also released after an idle period and when the system is short of memory.
  *
  * All heavy work runs under the heat guard: it is not started on a phone that is too hot, and if
  * the phone reaches the limit while it runs, it is stopped and every model is unloaded.
@@ -51,7 +55,8 @@ class AiRuntime(
     private val scope: CoroutineScope,
     val heat: HeatGuard
 ) {
-    private val heavy = Mutex()                 // language model or speech model, one at a time
+    private val heavy = Mutex()                 // language model
+    private val speech = Mutex()                // speech model
     private val light = Mutex()                 // embedding model
     private var llm: LlamaModel? = null
     private var llmId: String? = null
@@ -59,6 +64,11 @@ class AiRuntime(
     private var sttId: String? = null
     private var embedder: LlamaEmbedder? = null
     private var embedderId: String? = null
+    /** The language model is only being made ready: nobody waits for it, so a spoken request may interrupt it. */
+    @Volatile private var warming = false
+    @Volatile private var hearing = false
+    /** While "Hey Deep" is on, the speech model stays loaded: the next request may come at any moment. */
+    @Volatile var alwaysHearing = false
     private var idleJob: Job? = null
     private var lastUse = 0L
 
@@ -106,10 +116,13 @@ class AiRuntime(
      * hot, before or during the work, every model is unloaded so that nothing keeps computing and
      * the memory is given back, and the caller gets a [DeviceTooHotException].
      */
-    private suspend fun <T> guarded(block: suspend () -> T): T = try {
+    private suspend fun <T> guarded(closeOwn: () -> Unit, block: suspend () -> T): T = try {
         heat.guard(abort = ::cancelGeneration, block = block)
     } catch (e: DeviceTooHotException) {
-        closeLlm(); closeStt()
+        closeOwn()
+        // The other one may be in use; its own guard stops and closes it then.
+        if (heavy.tryLock()) { try { closeLlm() } finally { heavy.unlock() } }
+        if (speech.tryLock()) { try { closeStt() } finally { speech.unlock() } }
         if (light.tryLock()) { try { embedder?.close(); embedder = null; embedderId = null } finally { light.unlock() } }
         throw e
     }
@@ -124,6 +137,25 @@ class AiRuntime(
         }
     }
 
+    private fun freeMemory(): ActivityManager.MemoryInfo =
+        ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+
+    /** Whether the speech model [file] and the language model may be in memory at the same time. */
+    private suspend fun canShare(file: File?): Boolean {
+        if (settings.get().memoryMode == MemoryMode.SAVER || file == null || file.length() > SHARED_STT_MAX_BYTES) return false
+        val mi = freeMemory()
+        return !mi.lowMemory && mi.availMem > SHARE_MIN_FREE_BYTES
+    }
+
+    /** Closes the model behind [lock], waiting a moment for a request that is still using it. */
+    private suspend fun closeOther(lock: Mutex, close: () -> Unit) {
+        var held = false
+        try {
+            withTimeoutOrNull(OTHER_WAIT_MS) { lock.lock(); held = true }
+            if (held) close()
+        } finally { if (held) lock.unlock() }
+    }
+
     // ------------------------------------------------------------------ language model
 
     /** Runs [block] with the language model loaded. Calls are serialised. */
@@ -132,9 +164,10 @@ class AiRuntime(
         val id = activeLlmId(s) ?: throw LlmUnavailableException("No language model is installed. Open Settings > AI models to add one.")
         _status.update { it.copy(busy = what) }
         try {
-            guarded {
+            guarded(::closeLlm) {
                 if (llm == null || llmId != id) {
-                    closeStt(); closeLlm()
+                    if (stt != null && !canShare(sttId?.let(models::primaryFile))) closeOther(speech, ::closeStt)
+                    closeLlm()
                     _status.update { it.copy(busy = "Loading model") }
                     val file = models.primaryFile(id) ?: throw LlmUnavailableException("The language model file is missing. Reinstall it in Settings > AI models.")
                     llm = LlamaModel.load(file, contextSize = s.contextSize, threads = threads(s), backendDir = nativeDir, memorySaver = memorySaver(s))
@@ -148,8 +181,18 @@ class AiRuntime(
                 result
             }
         } finally {
-            _status.update { it.copy(busy = null) }
+            _status.update { if (it.busy == what || it.busy == "Loading model") it.copy(busy = null) else it }
             touch(s)
+        }
+    }
+
+    /** Loads the language model and has it read [request]'s instructions ahead of time. Gives way to a spoken request. */
+    suspend fun warmLlm(request: LlmRequest) {
+        // Without room for both, the speech model that is about to be used matters more.
+        if (stt != null && !canShare(sttId?.let(models::primaryFile))) return
+        withLlm("Getting ready") { engine ->
+            warming = true
+            try { if (!hearing) engine.generate(request) } finally { warming = false }
         }
     }
 
@@ -157,14 +200,16 @@ class AiRuntime(
 
     // ------------------------------------------------------------------ speech recognition
 
-    private suspend fun <T> withStt(language: String, what: String, block: suspend (WhisperModel, AppSettings) -> T): T = heavy.withLock {
+    /** @param alone the language model is released first: for long work, which should have the memory to itself. */
+    private suspend fun <T> withStt(language: String, what: String, alone: Boolean, block: suspend (WhisperModel, AppSettings) -> T): T = speech.withLock {
         val s = settings.get()
         val id = sttIdFor(s, language) ?: throw LlmUnavailableException("No speech recognition model is installed. Open Settings > AI models to add one.")
         _status.update { it.copy(busy = what) }
         try {
-            guarded {
+            guarded(::closeStt) {
+                if (llm != null && (alone || (stt == null && !canShare(models.primaryFile(id))))) closeOther(heavy, ::closeLlm)
                 if (stt == null || sttId != id) {
-                    closeLlm(); closeStt()
+                    closeStt()
                     val file = models.primaryFile(id) ?: throw LlmUnavailableException("The speech model file is missing. Reinstall it in Settings > AI models.")
                     stt = WhisperModel.load(file)
                     sttId = id
@@ -173,7 +218,7 @@ class AiRuntime(
                 block(stt!!, s)
             }
         } finally {
-            _status.update { it.copy(busy = null) }
+            _status.update { if (it.busy == what) it.copy(busy = null) else it }
             touch(s)
         }
     }
@@ -182,16 +227,45 @@ class AiRuntime(
     private fun languageFor(model: WhisperModel, s: AppSettings, id: String?): String =
         if (ModelCatalog.byId(id ?: "")?.hindiTuned == true) "hi" else if (!model.isMultilingual) "en" else s.sttLanguage
 
+    private suspend fun spokenLanguage() = settings.get().sttLanguage.let { if (it == "auto") "hi" else it }
+
+    /** Loads the speech model while the user is still speaking, so that the words are there soon after the last one. */
+    suspend fun prepareToHear() {
+        if (sttAvailable()) runCatchingWork { withStt(spokenLanguage(), "Getting ready", alone = false) { _, _ -> } }
+    }
+
     /** A short spoken command. */
     suspend fun transcribeCommand(pcm: FloatArray): Transcription {
-        val want = settings.get().sttLanguage.let { if (it == "auto") "hi" else it }
-        return withStt(want, "Listening") { m, s -> m.transcribe(pcm, languageFor(m, s, sttId), threads(s), shortAudio = true) }
+        hearing = true
+        try {
+            // Somebody is waiting for these words; getting the language model ready is not urgent.
+            if (warming) llm?.cancel()
+            return withStt(spokenLanguage(), "Listening", alone = false) { m, s ->
+                val spoken = onlySpeech(pcm)
+                // A speech model given noise "hears" words in it. Nobody spoke, so nothing was said.
+                if (spoken.isEmpty()) Transcription("", emptyList()) else m.transcribe(spoken, languageFor(m, s, sttId), threads(s), shortAudio = true)
+            }
+        } finally { hearing = false }
+    }
+
+    /** The part of [pcm] from the first to the last word, as the voice-activity model finds it; empty when there is no speech. */
+    private suspend fun onlySpeech(pcm: FloatArray): FloatArray {
+        val file = vadModel.takeIf { it.isFile } ?: return pcm
+        val parts = runCatching { VoiceActivity.segments(file, pcm) }.getOrNull() ?: return pcm
+        if (parts.isEmpty()) return FloatArray(0)
+        val margin = WhisperModel.SAMPLE_RATE / 4
+        return pcm.copyOfRange((parts.first().start - margin).coerceAtLeast(0), (parts.last().end + margin).coerceAtMost(pcm.size))
+    }
+
+    /** Preparation may fail (too hot, no memory); the request itself will then say why. Being cancelled is not a failure. */
+    private suspend fun runCatchingWork(block: suspend () -> Unit) {
+        try { block() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
 
     /** One window of a long recording; [offsetMs] is where the window starts in the whole recording. */
     suspend fun transcribeWindow(pcm: FloatArray, offsetMs: Long, onProgress: (Int, Int) -> Unit): Transcription {
-        val want = settings.get().sttLanguage.let { if (it == "auto") "hi" else it }
-        return withStt(want, "Transcribing meeting") { m, s ->
+        val want = spokenLanguage()
+        return withStt(want, "Transcribing meeting", alone = true) { m, s ->
             m.transcribeLong(pcm, languageFor(m, s, sttId), threads(s), vadModel.takeIf { it.isFile }, offsetMs = offsetMs, shouldStop = { heat.stopped }, onProgress = onProgress)
         }
     }
@@ -221,7 +295,7 @@ class AiRuntime(
         val idleMs = s.idleUnloadSeconds.coerceIn(15, 900) * 1000L
         idleJob = scope.launch {
             delay(idleMs)
-            if (System.currentTimeMillis() - lastUse >= idleMs) release()
+            if (System.currentTimeMillis() - lastUse >= idleMs) release(keepSpeech = alwaysHearing && canShare(sttId?.let(models::primaryFile)))
         }
     }
 
@@ -229,13 +303,24 @@ class AiRuntime(
     private fun closeStt() { stt?.close(); stt = null; sttId = null; _status.update { it.copy(sttLoaded = null) } }
 
     /** Frees every model that is not in the middle of a request. */
-    suspend fun release() {
-        if (heavy.tryLock()) { try { closeLlm(); closeStt() } finally { heavy.unlock() } }
+    suspend fun release(keepSpeech: Boolean = false) {
+        if (heavy.tryLock()) { try { closeLlm() } finally { heavy.unlock() } }
+        if (!keepSpeech && speech.tryLock()) { try { closeStt() } finally { speech.unlock() } }
         if (light.tryLock()) { try { embedder?.close(); embedder = null; embedderId = null } finally { light.unlock() } }
     }
 
     /** Called from Application.onTrimMemory when the system is short of RAM. */
     fun onMemoryPressure() { scope.launch { release() } }
+
+    /**
+     * The app has left the screen. The assistant is often called up again within moments, so its
+     * models stay until the idle time is over, unless the phone needs the memory now. (Android can
+     * also end a background app at any time to get its memory back.)
+     */
+    fun onLeftScreen() {
+        val mi = freeMemory()
+        if (mi.lowMemory || mi.availMem < SHARE_MIN_FREE_BYTES) onMemoryPressure()
+    }
 
     /** Measures generation speed on this device so the user can choose threads and model knowingly. */
     suspend fun benchmark(): String = withLlm("Measuring speed") { engine ->
@@ -260,9 +345,10 @@ class AiRuntime(
             val s = settings.get()
             val id = activeLlmId(s) ?: throw LlmUnavailableException("No language model is installed. Open Settings > AI models to add one.")
             _status.update { it.copy(busy = "Tuning for this phone") }
-            try { guarded {
+            try { guarded(::closeLlm) {
+                closeOther(speech, ::closeStt)                  // measured on its own
                 if (llm == null || llmId != id) {
-                    closeStt(); closeLlm()
+                    closeLlm()
                     val file = models.primaryFile(id) ?: throw LlmUnavailableException("The language model file is missing.")
                     llm = LlamaModel.load(file, contextSize = s.contextSize, threads = candidates.first(), backendDir = nativeDir, memorySaver = memorySaver(s))
                     llmId = id
@@ -296,6 +382,11 @@ class AiRuntime(
     companion object {
         private const val BENCH_PROMPT = "Write five short sentences about planning a working day."
         const val TUNE_TOKENS = 40
+        /** The recommended Hindi speech model is 190 MB; the large one is 574 MB. */
+        private const val SHARED_STT_MAX_BYTES = 300L * 1024 * 1024
+        /** Below this much free memory the two models are not kept together, nor kept in the background. */
+        private const val SHARE_MIN_FREE_BYTES = 1536L * 1024 * 1024
+        private const val OTHER_WAIT_MS = 10_000L
     }
 }
 

@@ -84,6 +84,15 @@ class AssistantFlowTest {
         assertEquals(20, chat.size); assertTrue(chat.first().fromUser); assertFalse(chat.last().fromUser)
     }
 
+    @Test fun aSpokenReminderKeepsTheUsersWordsWithoutTheTimeAndAQuestionIsNotAReminder() = runBlocking {
+        val r = graph.assistant.handle("शाम चार बजे बैंक को कॉल करने की याद दिला दो", viaVoice = true, now = NOW)
+        val rem = graph.repo.allReminders().single()
+        assertEquals("बैंक को कॉल करने", rem.title); assertEquals(NOW.withHour(16), rem.at)
+        assertEquals("the time is said once", 1, Regex("बजे").findAll(r.speechHi).count())
+        val q = graph.assistant.handle("आज मेरी कौन सी मीटिंग है", viaVoice = true, now = NOW)
+        assertEquals("You have no meetings today.", q.text); assertEquals(1, graph.repo.allReminders().size)
+    }
+
     @Test fun completingATaskActsOnlyWhenItIsClearWhichOneIsMeant() = runBlocking {
         val a = graph.assistant
         graph.repo.saveTask(Task(title = "File GST return", createdAt = NOW))

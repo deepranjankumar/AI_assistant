@@ -17,7 +17,11 @@ import android.speech.RecognitionService
  * power button or a swipe from a bottom corner, opens [AssistActivity], which listens for one
  * request. Nothing listens in between: the microphone is open only while that screen is up.
  */
-class DeepVoiceInteractionService : VoiceInteractionService()
+class DeepVoiceInteractionService : VoiceInteractionService() {
+    override fun onReady() { super.onReady(); AssistBridge.service = this }
+    override fun onShutdown() { AssistBridge.service = null; super.onShutdown() }
+    override fun onDestroy() { AssistBridge.service = null; super.onDestroy() }
+}
 
 class DeepSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = DeepSession(this)

@@ -62,7 +62,32 @@ beeps and listens. Which gesture that is depends on the phone and its settings: 
 and hold the power button**, or a swipe in from a bottom corner; a headset's voice button works
 too. Say what you want ("call papa", "reply him that I will come at five", "what is planned
 today?"). It does it, answers aloud in Hindi, shows the answer, and closes after a few seconds.
+The orb shows what it is doing: it follows your voice while listening, turns while working and
+breathes while speaking. **Tap it to take the turn**: while you speak, to say "I am done"; while the
+assistant speaks or works, to interrupt it and say something else. Music pauses meanwhile. A pause of
+about a second ends your request. If an answer takes long it says "एक मिनट, देख रहा हूँ" first.
+
+A spoken reminder with a time is saved at once, in your own words; typed ones get an English title.
+
 When it asks "Send it?" it beeps and listens again, and shows Yes and No buttons.
+
+**After an answer it keeps listening for five seconds** ("Anything else?"), so you can go on without
+pressing anything. Say nothing, or "बस" / "thank you", and it closes. (Settings > Phone actions > Keep
+listening after an answer.)
+
+Everyday requests are done at once, in Hindi, English or a mix:
+
+| Say | What happens |
+|---|---|
+| "कितने बजे हैं" / "what is the date" / "बैटरी कितनी है" | It tells you |
+| "सुबह 6 बजे का अलार्म लगा दो" / "set a timer for 10 minutes" | Sets it in the phone's clock app. Without a time, it asks |
+| "दस मिनट बाद दवा लेने की याद दिलाना" | A reminder, counted from now |
+| "टॉर्च जला दो" / "आवाज़ कम करो" / "गाना बंद करो" / "next song" | Does it |
+| "WhatsApp खोलो" / "open camera" | Opens the app |
+| "पटना जंक्शन का रास्ता दिखाओ" | Opens your map app |
+| "google GST rate on cement" | Opens the search in your browser, which does use the internet |
+
+The last three need **Allow phone actions** and an unlocked phone.
 
 - **The microphone is on only while the sheet is listening.** Nothing listens in between.
 - On a locked phone it asks you to unlock first. "Allow on the lock screen" changes that; with it
@@ -106,7 +131,9 @@ needs no always-on microphone. If you want fully hands-free use anyway, switch o
 "Hey Siri" with a special low-power chip. Android keeps that chip for the phone's built-in
 assistant, so an app like this one can only listen by keeping the microphone open.) Say the wake words and the request in one go, or say
 "Hey Deep", wait for the beep, then speak. It answers aloud in Hindi and, when it asks a question,
-beeps and listens for your yes or no.
+beeps and listens for your yes or no. If Deepranjan AI is the phone's assistant app and the phone is
+unlocked, the same sheet opens as with the assistant button. On a locked phone, or with the screen
+off, it answers by voice only and does not read or send messages.
 
 - A notification stays visible the whole time it is listening, with a Stop button.
 - It uses noticeably more battery, because the microphone is always open.

@@ -86,6 +86,10 @@ talked into one by the text of a message it is summarising.
 | `AndroidContacts`, `AndroidDialer`, `AndroidMail` | app | ContactsContract; `TelecomManager.placeCall` (works from the background); `mailto:` intent, or a notification to tap when the app is not on screen |
 | `MessageListener`, `MessageInbox` | app | `NotificationListenerService`; parses `MessagingStyle`; replies through the notification's `RemoteInput` action |
 
+Everyday requests (time, alarm, timer, torch, volume, opening an app) are the job of `QuickAgent`, which
+gets the second look. `core/agent/QuickCommands.kt` recognises them by rules, `AppNames` matches app
+names as the speech model spells them, and `PhoneControl` is the phone behind an interface, for tests.
+
 Opening it like the phone's assistant (`assist/`): `DeepVoiceInteractionService`,
 `DeepSessionService` and a stub `RecognitionService` are what Android requires before an app can be
 chosen as the "digital assistant app". When the assistant gesture fires, the session starts
@@ -106,7 +110,10 @@ conversation and shared with the wake-word listener. No service runs between req
    `WakeDecision` then decides: wake words only (ask for the request), a request, or a false alarm
    (ignored unless it is an unmistakable phone command).
 4. The request goes through `Assistant.handle` like any other; the answer is spoken; if the
-   assistant asked a question the service beeps and listens once more.
+   assistant asked a question the service beeps and listens once more. When the app is the phone's
+   assistant and the phone is unlocked, `AssistBridge` hands the request to the assistant sheet instead.
+   The request is passed inside the process, never in the intent: the sheet is exported, and another
+   app must not be able to put words into the user's mouth.
 
 A dedicated keyword-spotting model was tried first and rejected on measurement; see
 MODEL_SELECTION.md.
@@ -193,12 +200,15 @@ battery managers can delay work unless the app's battery use is set to unrestric
 
 `AiRuntime`:
 
-- loads the language model or the speech model on first use and never both (the other is released
-  first); the small embedding model can coexist;
-- releases after an idle period (default 5 minutes), at once when the app leaves the screen, and
-  on `onLowMemory`;
-- is warmed up when the Assistant screen opens: the model is loaded and reads the fixed command
-  instructions then, so the first request is not the slow one;
+- loads each model on first use. A spoken request needs both the speech model and the language
+  model, so the recommended speech model (190 MB) stays loaded beside the language model when at
+  least 1.5 GB of memory is free. With less memory, with "Memory saver", with the large speech
+  model or for a meeting recording only one of the two is kept;
+- releases after an idle period (default 5 minutes) and on `onLowMemory`; when the app leaves the
+  screen, at once only if less than 1.5 GB is free, so that calling the assistant again is quick;
+- is warmed up when the Assistant screen or the assistant sheet opens: the models are loaded and
+  the language model reads the fixed command instructions while the user is still speaking. A
+  spoken request interrupts that reading, which later continues from where it was;
 - runs all heavy work under the heat guard (`core/device/Heat.kt`, wired in `HeatProtection`):
   work is not started when the battery is at or above the limit set in Settings (default 42 °C)
   or Android reports severe thermal status; while work runs the reading is checked every three
@@ -223,6 +233,30 @@ Context is 4096 tokens by default. CPU only: predictable memory, no GPU-driver d
 
 On Android the CPU backend is built once per ARM instruction-set level (armv8.0 to armv9.2) and
 the best one the phone supports is chosen at run time.
+
+## A spoken exchange
+
+What keeps the wait short, in the order it happens:
+
+1. The sheet opens and listens at once; the speech model, the voice and the language model are
+   started in parallel with the user's speech.
+2. A pause of 0.9 s ends the request (1.5 s after only a word or two, when people stop to think).
+   `RoomNoise` takes the quietest moment of the last five seconds as the room, so a fan neither counts
+   as speech nor keeps the recording open. Before transcription a voice-activity model checks that
+   somebody spoke: a speech model given only noise invents words.
+3. Phone commands, reminders with a time, and plain questions are understood by rules
+   (`FastPath`), without the language model. It answers only when the wording leaves no doubt;
+   everything else goes to the model. Such a reminder keeps the user's own words as its title
+   instead of an English translation. Typed requests always go to the model.
+4. For answers the model writes, the spoken Hindi comes first in the JSON (`spokenReplySchema`),
+   and `SentenceStream` hands every finished sentence to the voice while the rest is still being
+   written (`SpokenReply`).
+5. If there is nothing to say after 1.8 s, a short "एक मिनट, देख रहा हूँ" shows it was heard.
+6. Tapping the orb interrupts speaking or writing and listens again.
+7. After an answer it listens five more seconds for the next request (`VoiceTurn.followUps`).
+8. While "Hey Deep" is on, the speech model stays loaded.
+
+None of these times were measured on the phone.
 
 ## Target SDK
 

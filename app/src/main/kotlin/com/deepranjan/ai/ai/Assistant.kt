@@ -1,8 +1,10 @@
 package com.deepranjan.ai.ai
 
 import com.deepranjan.ai.agent.DeviceAgent
+import com.deepranjan.ai.agent.QuickAgent
 import com.deepranjan.ai.core.device.DeviceTooHotException
 import com.deepranjan.ai.core.agent.WakePhrase
+import com.deepranjan.ai.core.assistant.FastPath
 import com.deepranjan.ai.core.assistant.IntentInterpreter
 import com.deepranjan.ai.core.assistant.IntentType
 import com.deepranjan.ai.core.assistant.ParsedIntent
@@ -25,6 +27,7 @@ import com.deepranjan.ai.core.model.Task
 import com.deepranjan.ai.core.nlp.DateTimeParser
 import com.deepranjan.ai.core.planning.BriefingRenderer
 import com.deepranjan.ai.core.speech.HindiSpeech
+import com.deepranjan.ai.core.speech.SentenceStream
 import com.deepranjan.ai.data.ReportType
 import com.deepranjan.ai.data.Repository
 import com.deepranjan.ai.data.SettingsStore
@@ -35,7 +38,15 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** What the assistant answers: English for the screen, Hindi for the voice. */
-data class AssistantReply(val text: String, val speechHi: String, val needsConfirmation: Boolean = false)
+data class AssistantReply(
+    val text: String, val speechHi: String,
+    /** The assistant asked something and waits for the answer. */
+    val needsConfirmation: Boolean = false,
+    /** The answer it waits for is a time, a name or a text, not yes or no. */
+    val wantsWords: Boolean = false,
+    /** Nothing sensible can follow (a call was placed, another app was opened, "thank you"): do not keep listening. */
+    val endsTurn: Boolean = false
+)
 
 /**
  * Turns one thing the user said or typed into an action and an answer.
@@ -53,6 +64,7 @@ class Assistant(
     private val planner: PlannerService,
     private val settings: SettingsStore,
     private val agent: DeviceAgent? = null,
+    private val quick: QuickAgent? = null,
     private val onDataChanged: suspend () -> Unit
 ) {
     /**
@@ -64,10 +76,8 @@ class Assistant(
         if (!ai.llmAvailable()) return
         val name = settings.get().planner.userName
         runCatching {
-            ai.withLlm("Getting ready") { llm ->
-                llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser("ok", LocalDateTime.now()))),
-                    maxTokens = 1, temperature = 0f))
-            }
+            ai.warmLlm(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser("ok", LocalDateTime.now()))),
+                maxTokens = 1, temperature = 0f))
         }
     }
 
@@ -78,13 +88,18 @@ class Assistant(
 
     private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
-    suspend fun handle(text: String, viaVoice: Boolean, now: LocalDateTime = LocalDateTime.now(), onPartial: (String) -> Unit = {}): AssistantReply {
+    /**
+     * @param onPartial the English answer so far, while the model is writing it.
+     * @param onSentence each finished sentence of the Hindi answer, to be spoken while the rest is
+     *   being written. When it was called at all, the whole of [AssistantReply.speechHi] went through it.
+     */
+    suspend fun handle(text: String, viaVoice: Boolean, now: LocalDateTime = LocalDateTime.now(), onSentence: ((String) -> Unit)? = null, onPartial: (String) -> Unit = {}): AssistantReply {
         // "Hey Deep, ..." is how the assistant is addressed; it is not part of the request.
         val said = WakePhrase.strip(text.trim()).let { (had, rest) -> if (had && rest.isBlank()) "" else rest }
         if (said.isEmpty()) return AssistantReply("I did not catch anything.", "मुझे कुछ सुनाई नहीं दिया।")
         repo.addChat(true, said, "", now)
         val reply = try {
-            respond(said, viaVoice, now, onPartial)
+            respond(said, viaVoice, now, onSentence, onPartial)
         } catch (e: LlmUnavailableException) {
             AssistantReply(e.message ?: "The AI model is not available.", HindiSpeech.needsModel(hiName()))
         } catch (e: DeviceTooHotException) {
@@ -96,7 +111,7 @@ class Assistant(
 
     private suspend fun hiName() = settings.get().planner.userNameHi
 
-    private suspend fun respond(said: String, viaVoice: Boolean, now: LocalDateTime, onPartial: (String) -> Unit): AssistantReply {
+    private suspend fun respond(said: String, viaVoice: Boolean, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit): AssistantReply {
         val s = settings.get()
         val name = s.planner.userName
         val nameHi = s.planner.userNameHi
@@ -105,6 +120,9 @@ class Assistant(
         // 0. Something to do on the phone itself (call, message, email), or the answer to a question about one.
         if (agent != null && (agent.hasPending || pending == null)) {
             agent.handle(said)?.let { return it }
+        }
+        if (quick != null && (quick.hasPending || (pending == null && agent?.hasPending != true))) {
+            quick.handle(said, now)?.let { return it }
         }
 
         // 1. An open yes/no question from the previous turn.
@@ -122,8 +140,9 @@ class Assistant(
             }
         }
 
-        // 2. Understand the request: with the model when one is installed, by keywords otherwise.
-        val intent: ParsedIntent = if (ai.llmAvailable()) {
+        // 2. Understand the request: at once when a spoken request leaves no doubt, otherwise with the model
+        //    when one is installed, by keywords when not. (Typed requests always get the model's English titles.)
+        val intent: ParsedIntent = (if (viaVoice) FastPath.parse(said, now) else null) ?: if (ai.llmAvailable()) {
             val out = ai.withLlm("Understanding") { llm ->
                 llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser(said, now))),
                     maxTokens = 160, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
@@ -181,9 +200,9 @@ class Assistant(
                 AssistantReply("Added goal: \"${intent.title}\"" + (intent.date?.let { ", target $it." } ?: "."), HindiSpeech.goalAdded(nameHi, intent.title))
             }
             IntentType.COMPLETE_TASK -> completeTask(said, intent, now, nameHi)
-            IntentType.QUERY -> agendaAnswer(said, now, nameHi) ?: grounded(said, now, onPartial)
+            IntentType.QUERY -> agendaAnswer(said, now, nameHi) ?: grounded(said, now, onSentence, onPartial)
             IntentType.DECISION_SUPPORT -> decision(said, now)
-            IntentType.CHAT -> grounded(said, now, onPartial)
+            IntentType.CHAT -> grounded(said, now, onSentence, onPartial)
         }
     }
 
@@ -296,7 +315,8 @@ class Assistant(
     }
 
     /** An answer built only from the user's saved records, in English for the screen and Hindi for speech. */
-    private suspend fun grounded(said: String, now: LocalDateTime, onPartial: (String) -> Unit): AssistantReply {
+    private suspend fun grounded(said: String, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit): AssistantReply {
+        val sentences = SentenceStream()
         val s = settings.get()
         if (!ai.llmAvailable()) throw LlmUnavailableException(
             "I can add tasks, reminders and meetings and show your plan without an AI model, but answering this needs one. Open Settings > AI models.")
@@ -305,14 +325,17 @@ class Assistant(
             val acc = StringBuilder()
             llm.generate(LlmRequest(
                 listOf(LlmMessage.system(Prompts.chatSystem(s.planner.userName, s.planner.userNameHi, now, ctx)), LlmMessage.user(said)),
-                maxTokens = 420, temperature = 0.3f, jsonSchema = Prompts.replySchema)) { piece ->
+                maxTokens = 420, temperature = 0.3f, jsonSchema = if (onSentence != null) Prompts.spokenReplySchema else Prompts.replySchema)) { piece ->
                 acc.append(piece)
+                if (onSentence != null) JsonTools.partialString(acc.toString(), "speech_hi")?.let { sentences.update(it).forEach(onSentence) }
                 JsonTools.partialString(acc.toString(), "display_en")?.let(onPartial)
             }.text
         }
         val o = JsonTools.firstObject(out)
         val en = o?.str("display_en").orEmpty().ifBlank { "I could not produce an answer. Please try rephrasing." }
         val hi = o?.str("speech_hi").orEmpty().ifBlank { HindiSpeech.notFound(s.planner.userNameHi) }
+        // Whatever came after the last full stop. If the model was cut off before finishing, what it did say has been spoken.
+        if (onSentence != null && sentences.started) sentences.finish(o?.str("speech_hi").orEmpty())?.let(onSentence)
         return AssistantReply(en, hi)
     }
 

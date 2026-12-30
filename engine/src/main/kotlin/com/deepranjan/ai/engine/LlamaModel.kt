@@ -8,6 +8,7 @@ import com.deepranjan.ai.core.llm.LlmResult
 import com.deepranjan.ai.core.llm.Prompts
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
@@ -63,7 +64,8 @@ class LlamaModel private constructor(
     override suspend fun generate(request: LlmRequest, onToken: ((String) -> Unit)?): LlmResult = withContext(dispatcher) {
         val roles = Array(request.messages.size) { request.messages[it].role.toByteArray(Charsets.UTF_8) }
         val contents = Array(request.messages.size) { request.messages[it].content.toByteArray(Charsets.UTF_8) }
-        val cb = onToken?.let { f -> LlamaNative.TokenCallback { bytes -> f(String(bytes, Charsets.UTF_8)); true } }
+        // Asked after every token: when the caller has given up (the user interrupted), writing stops at once.
+        val cb = LlamaNative.TokenCallback { bytes -> onToken?.invoke(String(bytes, Charsets.UTF_8)); isActive }
         val handle = h()
         val bytes = LlamaNative.nativeGenerate(
             handle, roles, contents, (request.jsonSchema ?: "").toByteArray(Charsets.UTF_8),

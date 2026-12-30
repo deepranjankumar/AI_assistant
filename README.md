@@ -27,11 +27,14 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 
 ## Status
 
+Version 1.1.0 changes how spoken requests are handled. The emulator and ARM results below are from
+1.0.0 and have not been repeated.
+
 | What | State |
 |---|---|
-| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 86 automated tests pass on a laptop. |
-| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 40 automated tests pass on a laptop against a simulated Android framework. |
-| Real AI models through the app's own native code | Built. 15 tests with the real models pass on a laptop (x86-64). |
+| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 91 automated tests pass on a laptop. |
+| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 47 automated tests pass on a laptop against a simulated Android framework. |
+| Real AI models through the app's own native code | Built. 15 tests with the real models passed on a laptop (x86-64) for version 1.0.0; after the 1.1.0 change to speaking and interruption, the 3 tests that cover it were run and pass. |
 | The same models as ARM code for the phone's processor type | 6 of 6 checks pass under ARM CPU emulation on a laptop. |
 | Release APK (arm64) and its on-phone tests | Built, signed, committed in `dist/`. |
 | On an Android 17 emulator (x86-64, software-emulated) | The whole acceptance run passes there, started the way Termux starts it on the phone: install, models, every feature check including the assistant sheet, a dry-run call, a message reply sent only after "yes", the wake-word listener, encryption, alarms, deep idle, process kill, crash scan; exit code 0. Speed is not judged there. |

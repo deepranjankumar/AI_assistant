@@ -88,6 +88,16 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
         TtsEngineChoice.AUTO -> if (systemOk) Route.SYSTEM else if (bundledOk) Route.BUNDLED else Route.NONE
     }
 
+    /** Starts the voice ahead of the first answer; starting it takes up to a second. */
+    suspend fun prepare() {
+        lock.withLock {
+            val s = settings.get()
+            val sys = systemEngine()?.let { offlineHindiVoice(it) } != null
+            val b = bundledVoiceId(s.ttsVoiceId)
+            if (route(s.ttsEngine, sys, b != null) == Route.BUNDLED) withContext(Dispatchers.Default) { bundledEngine(b!!) }
+        }
+    }
+
     /** Speaks [textHi] and returns when it has finished. @return false if no offline Hindi voice exists. */
     suspend fun speak(textHi: String): Boolean = lock.withLock {
         if (textHi.isBlank()) return true

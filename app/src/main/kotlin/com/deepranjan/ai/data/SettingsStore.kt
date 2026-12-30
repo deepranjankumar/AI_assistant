@@ -43,7 +43,7 @@ data class AppSettings(
     val threads: Int = 0,
     val contextSize: Int = 4096,
     val memoryMode: MemoryMode = MemoryMode.AUTO,
-    /** How long an unused model stays in memory. It is released at once when the app leaves the screen. */
+    /** How long an unused model stays in memory. It is released earlier when the phone is short of memory. */
     val idleUnloadSeconds: Int = 300,
     /** Battery temperature in °C at which AI work is stopped; 0 leaves only Android's own heat level in force. */
     val heatLimitC: Int = HeatPolicy.DEFAULT_LIMIT_C,
@@ -57,6 +57,8 @@ data class AppSettings(
     val phoneActions: Boolean = false,
     /** Listen for "Hey Deep" in the background (a visible, always-on microphone service). */
     val wakeWord: Boolean = false,
+    /** After an answer, listen a few seconds more for the next request. */
+    val followUps: Boolean = true,
     /** Let the assistant sheet work on a locked phone without unlocking first. */
     val assistWhenLocked: Boolean = false,
     /** Ask "Shall I call ...?" even when the name is unambiguous. */
@@ -115,6 +117,7 @@ class SettingsStore(private val context: Context) {
         val phoneActions = booleanPreferencesKey("phoneActions")
         val wakeWord = booleanPreferencesKey("wakeWord")
         val askBeforeCalling = booleanPreferencesKey("askBeforeCalling")
+        val followUps = booleanPreferencesKey("followUps")
         val assistWhenLocked = booleanPreferencesKey("assistWhenLocked")
         val messageApps = stringPreferencesKey("messageApps")
         val people = stringPreferencesKey("people")
@@ -165,6 +168,7 @@ class SettingsStore(private val context: Context) {
             phoneActions = p[K.phoneActions] ?: d.phoneActions,
             wakeWord = p[K.wakeWord] ?: d.wakeWord,
             askBeforeCalling = p[K.askBeforeCalling] ?: d.askBeforeCalling,
+            followUps = p[K.followUps] ?: d.followUps,
             assistWhenLocked = p[K.assistWhenLocked] ?: d.assistWhenLocked,
             messageApps = p[K.messageApps] ?: d.messageApps,
             people = p[K.people] ?: d.people,
@@ -209,6 +213,7 @@ class SettingsStore(private val context: Context) {
             p[K.phoneActions] = s.phoneActions
             p[K.wakeWord] = s.wakeWord
             p[K.askBeforeCalling] = s.askBeforeCalling
+            p[K.followUps] = s.followUps
             p[K.assistWhenLocked] = s.assistWhenLocked
             p[K.messageApps] = s.messageApps
             p[K.people] = s.people

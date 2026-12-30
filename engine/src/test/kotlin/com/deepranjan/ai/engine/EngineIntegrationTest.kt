@@ -20,6 +20,10 @@ import com.deepranjan.ai.core.memory.HybridRetriever
 import com.deepranjan.ai.core.memory.Indexed
 import com.deepranjan.ai.core.review.ReviewParser
 import com.deepranjan.ai.core.speech.Audio
+import com.deepranjan.ai.core.speech.SentenceStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -206,6 +210,44 @@ class EngineIntegrationTest {
         assertTrue(a.risks.isNotEmpty() && a.opportunities.isNotEmpty() && a.nextActions.size >= 2)
         assertTrue(devanagari.containsMatchIn(a.speechHi))
         assertFalse(r.truncated)
+    }
+
+    /** What makes a spoken answer quick: the Hindi comes first and its first sentence is ready long before the end. */
+    @Test fun spokenAnswerComesFirstAndSentenceBySentence() = runBlocking {
+        val sys = Prompts.chatSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        val sentences = SentenceStream(); val spoken = ArrayList<String>(); val acc = StringBuilder()
+        val t0 = System.nanoTime(); var firstAt = 0.0
+        val out = chat().generate(LlmRequest(listOf(LlmMessage.system(sys), LlmMessage.user("Verma Traders ko kitne din ka credit milta hai?")), 420, 0.3f, Prompts.spokenReplySchema)) {
+            acc.append(it)
+            JsonTools.partialString(acc.toString(), "speech_hi")?.let { hi -> spoken += sentences.update(hi) }
+            if (firstAt == 0.0 && spoken.isNotEmpty()) firstAt = (System.nanoTime() - t0) / 1e9
+        }
+        val total = (System.nanoTime() - t0) / 1e9
+        val o = JsonTools.firstObject(out.text)!!
+        sentences.finish(o.str("speech_hi"))?.let { spoken += it }
+        println("[engine] spoken answer: first sentence after ${"%.1f".format(firstAt)} s of ${"%.1f".format(total)} s: $spoken | ${o.str("display_en")}")
+        assertTrue(out.text.indexOf("speech_hi") in 0 until out.text.indexOf("display_en"))
+        assertEquals(o.str("speech_hi").filterNot { it.isWhitespace() }, spoken.joinToString("").filterNot { it.isWhitespace() })
+        assertTrue(devanagari.containsMatchIn(o.str("speech_hi"))); assertTrue(o.str("display_en").isNotBlank())
+        assertTrue("the first sentence must not wait for the whole answer", firstAt > 0 && firstAt < total)
+    }
+
+    /** A spoken request interrupts the warm-up; what had been read must be kept and must not disturb later answers. */
+    @Test fun interruptedReadingContinuesWhereItStopped() = runBlocking {
+        val sys = Prompts.chatSystem("Deepranjan", "दीपरंजन", now, List(12) { savedInfo }.joinToString("\n"))
+        val ask = LlmRequest(listOf(LlmMessage.system(sys), LlmMessage.user("Reply about Verma Traders' credit days.")), 160, 0f, Prompts.replySchema)
+        chat().generate(LlmRequest(listOf(LlmMessage.user("Say OK.")), 4, 0f))        // something else is in the memory
+        val reading = async(Dispatchers.Default) { chat().generate(ask.copy(maxTokens = 1)) }
+        delay(2_500)
+        chat().cancel()
+        val cut = reading.await()
+        val after = chat().generate(ask)
+        val st = chat().lastStats!!
+        println("[engine] interrupted reading: ${st.reusedTokens} of ${st.promptTokens} prompt tokens kept (cut run wrote ${cut.generatedTokens})")
+        assertEquals("the reading was not interrupted; the test needs a longer prompt", 0, cut.generatedTokens)
+        assertTrue("nothing was kept", st.reusedTokens > 100 && st.reusedTokens < st.promptTokens)
+        chat().generate(LlmRequest(listOf(LlmMessage.user("Say OK.")), 4, 0f))
+        assertEquals("the answer differs from an uninterrupted one", chat().generate(ask).text, after.text)
     }
 
     @Test fun streamingCancellationAndPromptCacheWork() = runBlocking {

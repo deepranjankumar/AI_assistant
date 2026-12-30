@@ -70,7 +70,9 @@ void free_handle(LlmHandle * h) {
 }
 
 // Decodes `tokens[from..]` into the context at positions from.., in batches. Requests logits for the last one.
-bool decode_tokens(LlmHandle * h, const std::vector<llama_token> & tokens, size_t from) {
+// `done` is the number of tokens that are completely in the context, also when it returns false.
+bool decode_tokens(LlmHandle * h, const std::vector<llama_token> & tokens, size_t from, size_t & done) {
+    done = from;
     common_batch batch(h->ctx);
     for (size_t i = from; i < tokens.size(); i += (size_t) h->n_batch) {
         if (h->abort.load()) return false;
@@ -81,6 +83,7 @@ bool decode_tokens(LlmHandle * h, const std::vector<llama_token> & tokens, size_
             batch.add(tokens[pos], (llama_pos) pos, 0, pos == tokens.size() - 1);
         }
         if (llama_process(h->ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return false;
+        done = i + n;
     }
     return true;
 }
@@ -313,10 +316,17 @@ Java_com_deepranjan_ai_engine_LlamaNative_nativeGenerate(
             common = 0;
         }
         h->cached.assign(tokens.begin(), tokens.begin() + (long) common);
-        if (!decode_tokens(h, tokens, common)) {
+        size_t done = 0;
+        if (!decode_tokens(h, tokens, common, done)) {
+            common_sampler_free(sampler);
+            sampler = nullptr;
+            if (h->abort.load() && done > 0 && llama_memory_seq_rm(mem, 0, (llama_pos) done, -1)) {
+                // Interrupted: what has been read so far is kept, so the next request continues from there.
+                h->cached.assign(tokens.begin(), tokens.begin() + (long) done);
+                return string_to_bytes(env, "");
+            }
             llama_memory_clear(mem, true);
             h->cached.clear();
-            common_sampler_free(sampler);
             if (h->abort.load()) return string_to_bytes(env, "");
             throw_java(env, "java/lang/IllegalStateException", "Model evaluation failed while reading the prompt");
             return nullptr;

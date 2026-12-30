@@ -1,5 +1,6 @@
 package com.deepranjan.ai.core.agent
 
+import com.deepranjan.ai.core.speech.RoomNoise
 import kotlin.math.sqrt
 
 /**
@@ -82,16 +83,16 @@ object WakeDecision {
 class WakeCapture(
     private val sampleRate: Int = 16_000,
     private val gateSeconds: Float = 2.2f,
-    private val endSilenceMs: Int = 1100,
+    private val endSilenceMs: Int = 900,
     private val maxSeconds: Int = 14,
     private val gate: suspend (FloatArray) -> Boolean
 ) {
     private enum class State { IDLE, SPEECH, ACCEPTED, REJECTED }
     private var state = State.IDLE
-    private var noise = 0.004f
     private var loudFrames = 0
     private var quietMs = 0
     private var loudMs = 0
+    private var room: RoomNoise? = null
     private val pre = ArrayDeque<FloatArray>()           // the last 300 ms, so the first syllable is not cut off
     private var buf = FloatArray(sampleRate * 4)
     private var len = 0
@@ -110,10 +111,10 @@ class WakeCapture(
     suspend fun feed(frame: FloatArray): FloatArray? {
         val level = rms(frame)
         val ms = frame.size * 1000 / sampleRate
-        val loud = level > maxOf(noise * 3f, 0.010f)
+        val loud = (room ?: RoomNoise(ms.coerceAtLeast(1)).also { room = it }).isLoud(level)
         when (state) {
             State.IDLE -> {
-                if (!loud) { noise = (noise * 0.95f + level * 0.05f).coerceIn(0.002f, 0.05f); loudFrames = 0 } else loudFrames++
+                if (!loud) loudFrames = 0 else loudFrames++
                 pre.addLast(frame); while (pre.size > 300 / ms.coerceAtLeast(1)) pre.removeFirst()
                 if (loudFrames >= 3) {                      // 60 ms of sound: an utterance has begun
                     state = State.SPEECH; len = 0; quietMs = 0; loudMs = 3 * ms

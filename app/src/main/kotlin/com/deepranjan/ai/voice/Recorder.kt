@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
 import com.deepranjan.ai.core.speech.Audio
+import com.deepranjan.ai.core.speech.SpeechEnd
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,15 @@ class MicrophonePermissionMissing : Exception("Microphone permission has not bee
  * speaker pauses. Runs only while the user is on the screen and has tapped the microphone.
  */
 class CommandRecorder(private val context: Context) {
+    companion object {
+        /** The pause that ends a request. Longer feels slow, shorter cuts people off between words. */
+        const val END_SILENCE_SECONDS = 0.9f
+        /** After only a word or two ("Remind me...") people often stop to think: wait a little longer. */
+        private const val FRAME_MS = 50
+        private const val THINKING_SECONDS = 0.6f
+    }
+
+
     private val _level = MutableStateFlow(0f)
     /** Input loudness 0..1 for the on-screen meter, so it is always visible that the mic is live. */
     val level: StateFlow<Float> = _level
@@ -31,10 +41,13 @@ class CommandRecorder(private val context: Context) {
     fun stop() { stopRequested = true }
 
     @SuppressLint("MissingPermission")
-    suspend fun record(maxSeconds: Int = 30, silenceSeconds: Float = 1.6f): FloatArray = MicArbiter.foreground { capture(maxSeconds, silenceSeconds) }
+    /** @param shortAnswer a yes or no is expected, so one word is a complete answer.
+     *  @param waitMs how long to wait for the first word. */
+    suspend fun record(maxSeconds: Int = 30, silenceSeconds: Float = END_SILENCE_SECONDS, shortAnswer: Boolean = false, waitMs: Int = 8_000): FloatArray =
+        MicArbiter.foreground { capture(maxSeconds, silenceSeconds, shortAnswer, waitMs) }
 
     @SuppressLint("MissingPermission")
-    private suspend fun capture(maxSeconds: Int, silenceSeconds: Float): FloatArray = withContext(Dispatchers.IO) {
+    private suspend fun capture(maxSeconds: Int, silenceSeconds: Float, shortAnswer: Boolean, waitMs: Int): FloatArray = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw MicrophonePermissionMissing()
         stopRequested = false
         val min = AudioRecord.getMinBufferSize(Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -42,12 +55,10 @@ class CommandRecorder(private val context: Context) {
             AudioFormat.ENCODING_PCM_16BIT, maxOf(min, Audio.SAMPLE_RATE))
         check(rec.state == AudioRecord.STATE_INITIALIZED) { "The microphone could not be opened" }
         val out = java.io.ByteArrayOutputStream()
-        val buf = ShortArray(Audio.SAMPLE_RATE / 20)          // 50 ms
+        val buf = ShortArray(Audio.SAMPLE_RATE * FRAME_MS / 1000)
         val bytes = java.nio.ByteBuffer.allocate(buf.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        var heardSpeech = false
-        var quietMs = 0
+        val end = SpeechEnd(FRAME_MS, (silenceSeconds * 1000).toInt(), if (shortAnswer) 0 else (THINKING_SECONDS * 1000).toInt(), waitMs)
         var totalMs = 0
-        var noiseFloor = 0.01f
         try {
             rec.startRecording()
             while (coroutineContext.isActive && !stopRequested && totalMs < maxSeconds * 1000) {
@@ -58,18 +69,13 @@ class CommandRecorder(private val context: Context) {
                 val rms = Audio.rms(buf, n)
                 _level.value = (rms * 6f).coerceIn(0f, 1f)
                 totalMs += n * 1000 / Audio.SAMPLE_RATE
-                // Adaptive threshold: speech is clearly louder than the room.
-                if (!heardSpeech && totalMs < 400) noiseFloor = maxOf(noiseFloor * 0.9f + rms * 0.1f, 0.004f)
-                val speaking = rms > maxOf(noiseFloor * 3f, 0.012f)
-                if (speaking) { heardSpeech = true; quietMs = 0 } else quietMs += n * 1000 / Audio.SAMPLE_RATE
-                if (heardSpeech && quietMs >= (silenceSeconds * 1000).toInt()) break
-                if (!heardSpeech && totalMs >= 8000) break          // nobody spoke
+                if (end.feed(rms)) break
             }
         } finally {
             runCatching { rec.stop() }
             rec.release()
             _level.value = 0f
         }
-        if (!heardSpeech) FloatArray(0) else Audio.pcm16ToFloat(out.toByteArray())
+        if (!end.heardSpeech) FloatArray(0) else Audio.pcm16ToFloat(out.toByteArray())
     }
 }

@@ -99,7 +99,42 @@ object DateTimeParser {
 
     fun parse(raw: String, now: LocalDateTime): ParsedWhen {
         val text = normalise(raw)
+        // "in 10 minutes", "दस मिनट बाद", "आधे घंटे में": counted from now, to the minute.
+        relativeSeconds(text)?.let { val at = now.plusSeconds(it.toLong()); return ParsedWhen(at.toLocalDate(), at.toLocalTime().withSecond(0).withNano(0)) }
         return ParsedWhen(parseDate(text, now.toLocalDate()), parseTime(text))
+    }
+
+    private const val HOUR = "ghante|ghanta|ghanti|घंटे|घंटा|घण्टे|घण्टा|घन्टे|घंटो|आवर|hours?|hrs?"
+    private const val MINUTE = "minutes?|minat|minut|mint|mins?|मिनट|मिनिट|मिनटों|मिंट"
+    private const val SECOND = "seconds?|sekand|secs?|सेकंड|सेकेंड|सैकंड|सेकण्ड|सेकिंड"
+    private const val HALF = "aadhe|aadha|adhe|adha|half an|half a|half|आधे|आधा"
+
+    /** A length of time ("10 minutes", "डेढ़ घंटे", "1 घंटा 20 मिनट") in seconds, or null. */
+    fun durationSeconds(raw: String): Int? = lengthOf(normalise(raw))
+
+    private fun lengthOf(t: String): Int? {
+        var total = 0.0; var found = false
+        fun add(rx: String, each: Double) { Regex("$B$rx$E").find(t)?.let { total += each; found = true } }
+        add("(?:$HALF)\\s+(?:$HOUR)", 1800.0)
+        add("(?:dedh|derh|डेढ़|डेढ)\\s+(?:$HOUR)", 5400.0)
+        add("(?:dhai|adhai|ढाई|अढ़ाई)\\s+(?:$HOUR)", 9000.0)
+        fun count(unit: String, each: Double) {
+            if (found && unit == HOUR) return
+            Regex("$B(\\d{1,3}|$numAlt|an|a)\\s*(?:$unit)$E").find(t)?.let { m ->
+                val n = if (m.groupValues[1] in setOf("a", "an")) 1 else number(m.groupValues[1]) ?: return
+                total += n * each; found = true
+            }
+        }
+        count(HOUR, 3600.0); count(MINUTE, 60.0); count(SECOND, 1.0)
+        return total.toInt().takeIf { found && it in 1..86_400 }
+    }
+
+    /** A length of time that is said to lie ahead ("... later", "in ...", "... बाद"), in seconds. */
+    private fun relativeSeconds(t: String): Int? {
+        val unit = "(?:$HOUR|$MINUTE|$SECOND)"
+        val ahead = Regex("$unit\\s*(?:baad|bad|बाद|later|from now|mein|me|में|के बाद|ke baad)$E").containsMatchIn(t) ||
+            Regex("${B}in\\s+(?:$HALF|an?|$numAlt|\\d{1,3})\\s*$unit$E").containsMatchIn(t)
+        return if (ahead) lengthOf(t) else null
     }
 
     private fun normalise(raw: String): String {
