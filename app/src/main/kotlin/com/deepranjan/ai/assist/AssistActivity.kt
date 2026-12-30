@@ -168,10 +168,9 @@ class AssistActivity : ComponentActivity() {
     private fun getReady() {
         audio.requestAudioFocus(focus)                  // music pauses, so that it is neither recorded nor spoken over
         graph.scope.launch { runCatching { graph.speaker.prepare() } }
-        graph.scope.launch {
-            graph.ai.prepareToHear()
-            if (graph.ai.status.value.llmLoaded == null) graph.assistant.warmUp()
-        }
+        // The language model is not made ready here any more: most requests never need it, and on a phone
+        // with two fast cores loading it took those cores away from the speech model the user is waiting for.
+        graph.scope.launch { graph.ai.prepareToHear() }
     }
 
     /** The orb always gives the user the turn: finish speaking now, or interrupt the assistant and speak. */

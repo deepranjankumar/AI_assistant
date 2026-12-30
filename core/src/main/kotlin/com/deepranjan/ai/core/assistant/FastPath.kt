@@ -15,7 +15,7 @@ import java.time.LocalDateTime
 object FastPath {
     private fun words(vararg w: String) = Regex("(?<![\\p{L}\\p{M}])(${w.joinToString("|")})(?![\\p{L}\\p{M}])", RegexOption.IGNORE_CASE)
 
-    private val remind = words("remind me", "याद दिला\\S*", "yaad dila\\S*", "याद दिला (देना|दो|दीजिए)", "yaad dila (dena|do)")
+    private val remind = words("remind me", "याद दिला\\S*", "याद दला\\S*", "yaad dila\\S*", "याद दिला (देना|दो|दीजिए)", "yaad dila (dena|do)")
     private val undo = words("cancel", "delete", "remove", "don'?t", "do not", "मत", "mat", "कैंसल", "कैंसिल", "हटा\\S*", "hata\\S*", "डिलीट")
 
     private val question = words("what", "which", "when", "who", "where", "how many", "how much", "kya", "kaun", "kaunsa", "kab", "kitne", "kitna", "kitni", "kahan",
@@ -37,7 +37,30 @@ object FastPath {
         if (question.containsMatchIn(text) && !notAPlainQuestion.containsMatchIn(checked)) {
             return RuleIntentParser.parse(text, now).takeIf { it.type == IntentType.QUERY }
         }
-        return if (dictation && !question.containsMatchIn(text)) dictated(text, now) else null
+        if (dictation && !question.containsMatchIn(text)) dictated(text, now)?.let { return it }
+        return if (dictation) spoken(text, checked, now) else null
+    }
+
+    /** "GST क्या होता है समझाओ", "tell me about ...", "why ...": something to explain, on any subject. */
+    private val explain = words("why", "how", "explain", "tell me", "meaning", "difference", "क्यों", "कैसे", "समझाओ", "समझाइए", "बताओ", "बताइए", "मतलब", "फर्क", "फ़र्क", "अंतर", "kyon", "kyun", "kaise", "samjhao", "batao", "bataiye", "matlab", "fark")
+    private val finished = words("done", "completed", "finished", "ho gaya", "ho gayi", "kar diya", "kar liya", "हो गया", "हो गई", "कर दिया", "कर लिया", "पूरा हो गया")
+    private val weigh = words("should i", "what do you think", "good idea", "evaluate", "सही रहेगा", "ठीक रहेगा", "sahi rahega", "theek rahega", "thik rahega", "क्या मुझे", "kya mujhe", "चाहिए या नहीं", "chahiye ya nahi")
+    private val negated = words("नहीं", "nahi", "nahin", "not", "मत", "mat", "never", "कभी नहीं", "no")
+
+    /**
+     * What is left of a spoken sentence once nothing else fitted. On a phone the model needs a quarter
+     * of a minute only to say what kind of sentence it heard, so the wording decides where it clearly
+     * can: a finished task, an idea to weigh, or a question to answer. The model then does only the answering.
+     */
+    private fun spoken(text: String, checked: String, now: LocalDateTime): ParsedIntent? {
+        val i = RuleIntentParser.parse(text, now)
+        return when (i.type) {
+            IntentType.COMPLETE_TASK -> i.takeIf { finished.containsMatchIn(text) && !negated.containsMatchIn(text) && !question.containsMatchIn(text) }
+            // Weighing an idea is long work for the model: only when that is plainly what was asked.
+            IntentType.DECISION_SUPPORT -> i.takeIf { weigh.containsMatchIn(text) }
+            IntentType.QUERY, IntentType.CHAT -> if ((question.containsMatchIn(text) || explain.containsMatchIn(text)) && !notAPlainQuestion.containsMatchIn(checked)) i.copy(type = if (i.type == IntentType.CHAT) IntentType.QUERY else i.type) else null
+            else -> null
+        }
     }
 
     /** "…करना है", "…bhejna hai": the form Hindi uses for something that has to be done. */

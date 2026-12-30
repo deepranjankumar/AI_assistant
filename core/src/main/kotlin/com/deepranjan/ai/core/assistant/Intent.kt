@@ -88,7 +88,7 @@ object RuleIntentParser {
             "क्या", "कौन", "कब", "कितने", "कितना", "कहाँ", "कहां", "show me", "tell me", "batao", "बताओ", "बताइए")
 
         val type = when {
-            has(t, "remind", "reminder", "yaad dila", "yaad dilana", "याद दिला", "याद दिलाना", "याद दिला देना") -> IntentType.ADD_REMINDER
+            has(t, "remind", "reminder", "yaad dila", "yaad dilana", "याद दिला", "याद दिलाना", "याद दिला देना", "याद दलाना", "याद दला") -> IntentType.ADD_REMINDER
             has(t, "remember that", "remember", "yaad rakh", "yaad rakhna", "याद रख", "याद रखना", "note kar", "नोट कर") -> IntentType.ADD_MEMORY
             has(t, "should i", "soch raha", "soch rahi", "सोच रहा", "सोच रही", "sahi rahega", "सही रहेगा", "evaluate", "idea hai", "what do you think") -> IntentType.DECISION_SUPPORT
             !isQuestion && has(t, "done", "completed", "complete", "finished", "ho gaya", "ho gayi", "kar diya", "kar liya", "हो गया", "हो गई", "कर दिया", "कर लिया", "पूरा हो") -> IntentType.COMPLETE_TASK
@@ -129,7 +129,7 @@ object RuleIntentParser {
             for (l in leadIns) if (s.lowercase().startsWith(l)) { s = s.substring(l.length); changed = true }
         }
         if (type == IntentType.ADD_REMINDER) {
-            s = s.replace(Regex("\\s*(की|ki)?\\s*(याद दिला(ना|ओ| देना| दो)?|yaad dila(na|o| dena| do)?)\\s*$"), "")
+            s = s.replace(Regex("\\s*(की|ki)?\\s*(याद दि?ला(ना|ओ| देना| दो)?|yaad dila(na|o| dena| do)?)\\s*$"), "")
         }
         return s.trim().replaceFirstChar { it.uppercase() }.ifEmpty { text.trim() }
     }

@@ -91,7 +91,7 @@ class SecurityAndModelsTest {
             assertTrue("${f.name} sha", Regex("[0-9a-f]{64}").matches(f.sha256))
             assertTrue("${f.name} https", f.url.startsWith("https://"))
             assertTrue("${f.name} host", NetworkGate.isAllowedHost(java.net.URI(f.url).host))
-            assertTrue(f.bytes > 100_000)
+            assertTrue("${f.name} size", f.bytes > 10_000)          // the smallest real file is a 20 kB word list
             assertEquals(f.name.endsWith(".tar.bz2"), f.archive)
         }
         for (k in listOf(ModelKind.LLM, ModelKind.EMBEDDING, ModelKind.STT, ModelKind.TTS)) assertEquals("one recommended $k", 1, ModelCatalog.all.count { it.kind == k && it.recommended })

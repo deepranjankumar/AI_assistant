@@ -13,8 +13,8 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **111 passed**, 0 failed (1.4.0) |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **57 passed**, 0 failed (1.4.0) |
+| Core logic (`:core:test`) | Laptop | **112 passed**, 0 failed (1.5.0) |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **57 passed**, 0 failed (1.5.0) |
 | Spoken everyday requests through the real Hindi speech model and the rules (1.2.0) | Laptop | **20 of 20** recordings with an expected action understood; in 2 more the speech model lost the word "torch" after the wake words. Synthetic voices |
 | Real models, 1.3.0 | Laptop | With Gemma 4 E2B: **13 passed** (see "Version 1.3.0" below); 1 failed only because the memory-search model file was not in the test folder; 4 skipped (their audio was not in the test folder); 2 not run (time limit) |
 | The assistant by voice on Android 17 (1.2.0, debug build) | Emulator (Android 17.2, x86-64, hardware-accelerated) | **Worked**: see "Version 1.2.0 by voice" below |
@@ -332,6 +332,20 @@ audio or model files: memory search, three speech-fixture tests, the wake-word s
 
 No model was fine-tuned: that needs a graphics card and recorded speech, and this laptop has neither. The
 vocabulary hint above is what was done instead, and it is measured.
+
+## Version 1.5.0: a speech model fast enough for the phone
+
+Reported from the phone: it took many seconds to answer. Measured on two phone-like cores (see
+MODEL_SELECTION.md): Whisper small needed 5.6 s for every request; the streaming model needs 0.4 s.
+
+| Checked | Where | Result |
+|---|---|---|
+| The streaming model on 45 recordings, judged by the app's rules | Laptop | 43 understood. Missed: one multiplication ("छत्तीस" misheard), one "धन्यवाद" |
+| The streaming model inside the app: verified import, "अभी कितने बजे हैं", "पाँच मिनट का टाइमर लगाओ", "कल बैंक जाना है" by voice | Emulator, Android 17.2 | All three right; the timer was running in the clock app; no crash |
+| Wording decides instead of the model's classifying step: finished tasks, ideas to weigh, questions to explain; negations and plain remarks still go to the model | Laptop | Pass |
+| Core logic / Android layer | Laptop | 112 / 57 pass |
+
+Not checked: the phone itself. The speeds are estimates from laptop cores of similar strength.
 
 ## Not verified
 

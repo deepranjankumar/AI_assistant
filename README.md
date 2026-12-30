@@ -27,7 +27,8 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 
 ## Status
 
-Version 1.4.0 hands music, rides, news and live facts to the apps that do them, writes documents such as a
+Version 1.5.0 uses a small streaming speech model for spoken requests, about fourteen times faster on the
+phone's kind of processor than Whisper small (docs/MODEL_SELECTION.md). Version 1.4.0 hands music, rides, news and live facts to the apps that do them, writes documents such as a
 business plan, and gives the speech model a vocabulary hint. Version 1.3.0 added instant saving of dictated work, an exact business calculator, and answers to general
 questions; it was tested on a laptop, including with the real models. Version 1.2.0 added everyday requests (time, alarm, timer, torch, volume, opening apps, writing a message),
 listening on after an answer, and the assistant sheet on "Hey Deep". It was tried by voice on an Android 17
@@ -35,7 +36,7 @@ emulator (see docs/TESTING.md); the acceptance run and ARM results below are fro
 
 | What | State |
 |---|---|
-| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 111 automated tests pass on a laptop. |
+| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 112 automated tests pass on a laptop. |
 | Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 57 automated tests pass on a laptop against a simulated Android framework. |
 | Real AI models through the app's own native code | Built. 15 tests with the real models passed on a laptop (x86-64) for version 1.0.0; after the 1.1.0 change to speaking and interruption, the 3 tests that cover it were run and pass. |
 | The same models as ARM code for the phone's processor type | 6 of 6 checks pass under ARM CPU emulation on a laptop. |

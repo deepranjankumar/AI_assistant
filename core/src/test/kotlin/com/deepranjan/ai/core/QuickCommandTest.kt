@@ -46,6 +46,8 @@ class QuickCommandTest {
         "टॉर जला दो" to Torch(true), "तौर जला दो" to Torch(true), "तो जला दो" to Torch(true), "टॉच बंद करो" to Torch(false), "जला दो" to Torch(true), "बुझा दो" to Torch(false),
         "सुबह छह बजे का लार में लगा दो" to Alarm(LocalTime.of(6, 0)), "सुबह छह बजे का आलाम लगा दो" to Alarm(LocalTime.of(6, 0)), "कलार में लगा तो" to Alarm(null), "अलाम लगा दो" to Alarm(null), "अलार में लगा तो" to Alarm(null),
         "कैमरा खोला" to OpenApp("कैमरा"), "पांच मिनट का टाइमर लगा" to Timer(300), "अभी कितने बचे हैं" to TellTime,
+        // As the streaming model wrote them.
+        "रैपि दो बुक करो" to Ride("Rapido"), "आज की टॉप न्यूज़ेनाव" to News, "क्लाम में लगा दो" to Alarm(null), "सुबह छह बजे का लार्म लगा दो" to Alarm(LocalTime.of(6, 0)), "टॉस बंद करो" to Torch(false), "तोच जला दो" to Torch(true),
         // Ordinary sentences with the same sounds are left alone.
         "तोड़ दो" to null, "उस तौर पर बात करो" to null, "आलम का फ़ोन आया था" to null, "आलम को बोल दो" to null, "कितने बचे हैं" to null, "दिया जला दो और पूजा करो" to null, "alarm company ka bill aaya" to null
     )

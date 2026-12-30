@@ -68,7 +68,7 @@ class EngineIntegrationTest {
         @BeforeClass @JvmStatic fun load() {
             assumeTrue("native libraries and models not configured", nativeDir != null && modelsDir?.isDirectory == true)
             val before = rssMb()
-            llm = LlamaModel.load(model("llm", "deepranjan.llm", "gemma-4-E2B-it-Q4_K_M.gguf"), contextSize = 4096, threads = 4)
+            llm = LlamaModel.load(model("llm", "deepranjan.llm", "gemma-4-E2B-it-Q4_K_M.gguf"), contextSize = 4096, threads = System.getenv("PHONE_THREADS")?.toInt() ?: 4)
             println("[engine] system: ${LlamaRuntime.systemInfo().trim()}")
             println("[engine] chat model loaded: ${llm!!.modelBytes / 1_000_000} MB file, context ${llm!!.contextSize}, process RSS $before -> ${rssMb()} MB")
         }
@@ -153,6 +153,23 @@ class EngineIntegrationTest {
         assertTrue("spoken in Hindi", devanagari.containsMatchIn(concept.str("speech_hi")))
         val live = ask("आज सोने का भाव क्या है?").str("display_en").lowercase()
         assertFalse("must not invent today's gold price: $live", Regex("\\d{4,}|\\d,\\d{3}").containsMatchIn(live))
+    }
+
+    /** How fast the language model reads and writes with the threads given (PHONE_THREADS), for an estimate on phone-like cores. */
+    @Test fun languageModelSpeed() {
+        assumeTrue("only when asked for", System.getenv("PHONE_THREADS") != null)
+        val m = chat()
+        val sys = Prompts.chatSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        fun timed(q: String, max: Int): String {
+            val t0 = System.nanoTime(); var first = 0L
+            val r = runBlocking { m.generate(LlmRequest(listOf(LlmMessage.system(sys), LlmMessage.user(q)), max, 0.2f, Prompts.spokenReplySchema)) { if (first == 0L) first = System.nanoTime() } }
+            return "prompt ${r.promptTokens} tokens, first word after ${(first - t0) / 1_000_000} ms, ${r.generatedTokens} tokens written at ${"%.1f".format(r.tokensPerSecond)} tok/s, whole answer ${(System.nanoTime() - t0) / 1_000_000} ms"
+        }
+        println("SPEED first question (instructions not read yet): ${timed("GST में input tax credit क्या होता है?", 120)}")
+        println("SPEED next question (instructions already read): ${timed("What is the capital of Australia?", 60)}")
+        val t1 = System.nanoTime()
+        val intent = runBlocking { m.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem("Deepranjan")), LlmMessage.user(Prompts.intentUser("अगर Verma आए तो कल बैंक जाना है", now))), 160, 0.1f, Prompts.intentSchema)) }
+        println("SPEED understanding one sentence: prompt ${intent.promptTokens} tokens, ${intent.generatedTokens} written, ${(System.nanoTime() - t1) / 1_000_000} ms")
     }
 
     @Test fun aBusinessPlanIsWrittenWithoutInventingTheUsersFigures() {
@@ -437,7 +454,7 @@ class EngineIntegrationTest {
         assumeTrue("everyday audio not present", File(dir, "manifest.json").isFile && vad.isFile)
         val only = System.getenv("EVERYDAY_ONLY").orEmpty()
         val now = java.time.LocalDateTime.of(2026, 12, 29, 20, 0)
-        val wrong = ArrayList<String>(); var n = 0
+        val wrong = ArrayList<String>(); var n = 0; var sttMs = 0L; var audioMs = 0L
         for (e in JsonTools.json.parseToJsonElement(File(dir, "manifest.json").readText()) as kotlinx.serialization.json.JsonArray) {
             val o = e as kotlinx.serialization.json.JsonObject
             val file = o.str("file"); val want = o.str("want")
@@ -446,7 +463,12 @@ class EngineIntegrationTest {
             // Half a second of room before and after, as a microphone records it.
             val recorded = FloatArray(8000) + pcm + FloatArray(14400)
             val spoken = VoiceActivity.speechOnly(vad, recorded)!!
-            val text = sttHindi().transcribe(spoken, language = "hi", threads = 4, shortAudio = true, prompt = System.getenv("EVERYDAY_PROMPT") ?: com.deepranjan.ai.core.speech.CommandVocabulary.PROMPT).text
+            // EVERYDAY_TEXTS: what another recogniser wrote for the same recordings ("file<TAB>ms<TAB>text" lines), to judge it by the same rules.
+            val other = System.getenv("EVERYDAY_TEXTS")?.let { File(it).readLines().firstOrNull { l -> l.startsWith("$file\t") }?.split('\t')?.getOrNull(2).orEmpty() }
+            val t0 = System.nanoTime()
+            val text = other ?: sttHindi().transcribe(spoken, language = "hi", threads = System.getenv("EVERYDAY_THREADS")?.toInt() ?: 4, shortAudio = true,
+                prompt = System.getenv("EVERYDAY_PROMPT") ?: com.deepranjan.ai.core.speech.CommandVocabulary.PROMPT).text
+            sttMs += (System.nanoTime() - t0) / 1_000_000; audioMs += pcm.size / 16
             // After "Hey Deep" the listener hands on what follows the wake words.
             val said = if (file.startsWith("hey_")) com.deepranjan.ai.core.agent.WakePhrase.stripAfterWake(text) else text
             val got = com.deepranjan.ai.core.agent.QuickCommandParser.parse(said, now)?.toString()
@@ -457,7 +479,7 @@ class EngineIntegrationTest {
             n++
             if (want.isNotEmpty() && !got.startsWith(want)) wrong += "$file: heard \"$text\" -> ${got.ifEmpty { "nothing" }}, wanted $want"
         }
-        println("EVERYDAY ${n - wrong.size} of $n understood")
+        println("EVERYDAY ${n - wrong.size} of $n understood; recognition took $sttMs ms for $audioMs ms of speech, ${sttMs / n.coerceAtLeast(1)} ms a request")
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 

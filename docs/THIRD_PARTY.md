@@ -7,6 +7,7 @@
 | llama.cpp (with ggml) | tag `b13792` | MIT | Language model and embedding inference | Git submodule, compiled from source |
 | whisper.cpp | `v1.9.6` | MIT | Speech recognition, voice activity detection | Git submodule, compiled from source (shares llama.cpp's ggml) |
 | sherpa-onnx | 1.13.8 | Apache-2.0 | Built-in Hindi voice (Piper), speaker separation | Prebuilt AAR downloaded at build time, SHA-256 checked |
+| Streaming Hindi speech model (Henil1/indic-lekhan) | 320 ms, int8 | CC BY 4.0 | Writes spoken requests | Downloaded by the user, SHA-256 checked. Trained on AI4Bharat IndicVoices, Kathbath and Shrutilipi (CC BY 4.0) |
 | ONNX Runtime | bundled in sherpa-onnx | MIT | Runs the voice and speaker models | Inside the AAR |
 | **espeak-ng** | bundled in sherpa-onnx 1.13.8 | **GPL-3.0-or-later** | Turns Hindi text into phonemes for the Piper voice | Inside the AAR |
 | SQLCipher for Android | 4.22.0 | BSD-style (Zetetic) | Database encryption | Maven dependency |

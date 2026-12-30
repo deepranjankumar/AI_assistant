@@ -54,13 +54,16 @@ object QuickCommandParser {
         var i = 0
         while (i < w.size) {
             val next = w.getOrNull(i + 1)?.l
-            if (w[i].l in setOf("alar", "lar", "kalar", "aalar", "elar", "alaar") && next in setOf("men", "me", "mein", "main", "m")) { out += Tok("अलार्म", "alarm"); i += 2 }
+            if (w[i].l in setOf("alar", "lar", "kalar", "aalar", "elar", "alaar", "klam", "kalam", "klar") && next in setOf("men", "me", "mein", "main", "m")) { out += Tok("अलार्म", "alarm"); i += 2 }
+            // A name written as two words: "रैपि दो" for Rapido.
+            else if (next != null && (w[i].l + next) in joined) { out += Tok(w[i].orig + w[i + 1].orig, w[i].l + next); i += 2 }
             else { out += w[i]; i++ }
         }
         return out
     }
+    private val joined: Set<String> by lazy { rideApps.keys + services.keys + musicApps.keys }
     /** Said for a torch only next to a word that lights or puts out; alone they are ordinary words ("तौर", "तोड़"). */
-    private val torchByEar = setOf("tor", "taur", "toch", "tauch", "torc", "tar", "torth", "tot", "toth", "tort", "taut", "tauth", "torch", "tarch")
+    private val torchByEar = setOf("tor", "taur", "toch", "tauch", "torc", "tar", "torth", "tot", "toth", "tort", "taut", "tauth", "torch", "tarch", "tos", "taus", "toz")
     private val light = setOf("jala", "jalao", "jalado", "jalaiye", "jalana")
     private val putOut = setOf("bujha", "bujhao", "bujhado", "bujhaiye", "bujhana")
 
@@ -69,7 +72,7 @@ object QuickCommandParser {
     private val on = setOf("on", "chalu", "chaalu", "jala", "jalao", "jalado", "jalaiye", "an", "aun", "start")
     private val off = setOf("off", "band", "of", "auf", "bujha", "bujhao", "bujhado", "stop")
     private val torch = setOf("torch", "tarch", "torcha", "flashlight", "flash", "tauch", "taurch", "toarch", "phlaishlait", "flaishlait", "flaish")
-    private val alarm = setOf("alarm", "alaram", "alarama", "elarm", "alarma", "alam", "aalam", "alaam")
+    private val alarm = setOf("alarm", "alaram", "alarama", "elarm", "alarma", "alam", "aalam", "alaam", "larm", "laram")
     private val timer = setOf("timer", "taimar", "taimer", "taimara")
     private val volume = setOf("volume", "volyum", "volyuma", "valyum", "valyuma", "awaz", "avaz", "aavaz", "avaj", "awaaz", "aawaz", "sound")
     private val open = setOf("open", "kholo", "khol", "kholie", "kholiye", "kholna", "opan", "launch", "khola", "kholu")
@@ -198,7 +201,9 @@ object QuickCommandParser {
         // "... करना है": something to do later, not now.
         if (w.size >= 2 && w.last().l in setOf("hai", "hain") && w[w.size - 2].l.let { it.length > 3 && (it.endsWith("na") || it.endsWith("ni") || it.endsWith("ne")) }) return null
 
-        if (w.size <= 7 && (w.has(newsWords) || (w.has(setOf("khabar")) && w.has(setOf("aj", "aaj", "taza", "taja", "top", "sunao", "dikhao", "batao", "kya"))))) return QuickCommand.News
+        // The speech model may run the next word into it ("न्यूज़ेनाव" for "न्यूज़ सुनाओ").
+        val news = w.has(newsWords) || w.any { it.l.length <= 10 && (it.l.startsWith("nyuz") || it.l.startsWith("nyuj")) }
+        if (w.size <= 7 && (news || (w.has(setOf("khabar")) && w.has(setOf("aj", "aaj", "taza", "taja", "top", "sunao", "dikhao", "batao", "kya"))))) return QuickCommand.News
         // What changes by the hour is looked up in the browser, in the user's own words.
         if (w.has(weatherWords) && (w.has(asking) || w.size <= 3)) return QuickCommand.WebSearch(w.text())
         if (w.has(market) && (w.has(priceWords) || w.has(setOf("kitna", "kitne", "kitni", "kya"))) && !w.has(setOf("mera", "mere", "meri", "hamara", "hamare"))) return QuickCommand.WebSearch(w.text())

@@ -17,6 +17,8 @@ import com.deepranjan.ai.engine.LlamaEmbedder
 import com.deepranjan.ai.engine.LlamaModel
 import com.deepranjan.ai.engine.Transcription
 import com.deepranjan.ai.engine.VoiceActivity
+import com.deepranjan.ai.core.meeting.TranscriptSegment
+import com.deepranjan.ai.core.speech.ChunkPlanner
 import com.deepranjan.ai.engine.WhisperModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -90,7 +92,8 @@ class AiRuntime(
 
     /** Hindi and Hinglish go to the Hindi-tuned model when it is installed; English and "auto" to a multilingual one. */
     fun sttIdFor(s: AppSettings, language: String): String? {
-        val installed = models.installed(ModelKind.STT).map { it.first }
+        // The streaming model is not a Whisper model; it has its own path (withFast).
+        val installed = models.installed(ModelKind.STT).map { it.first }.filter { it != FAST_STT_ID }
         if (installed.isEmpty()) return null
         if (s.sttId in installed) return s.sttId
         val hindi = installed.firstOrNull { ModelCatalog.byId(it)?.hindiTuned == true }
@@ -230,8 +233,53 @@ class AiRuntime(
 
     private suspend fun spokenLanguage() = settings.get().sttLanguage.let { if (it == "auto") "hi" else it }
 
+    // ------------------------------------------------------------------ the fast streaming speech model
+
+    private var fast: StreamingStt? = null
+
+    /** The small streaming model is used for spoken requests when it is installed, the user speaks Hindi or Hinglish, and no other model was chosen by hand. */
+    private suspend fun usesFast(s: AppSettings): Boolean =
+        models.isInstalled(FAST_STT_ID) && ((spokenLanguage() == "hi" && (s.sttId.isBlank() || s.sttId == FAST_STT_ID || !models.isInstalled(s.sttId))) || sttIdFor(s, spokenLanguage()) == null)
+
+    private suspend fun <T> withFast(what: String, block: suspend (StreamingStt) -> T): T = speech.withLock {
+        _status.update { it.copy(busy = what) }
+        try {
+            heat.check()
+            val engine = fast ?: StreamingStt.load(models.dir(ModelCatalog.byId(FAST_STT_ID)!!), threads = 2).also { e -> fast = e; _status.update { it.copy(sttLoaded = FAST_STT_ID) } }
+            block(engine)
+        } finally {
+            _status.update { if (it.busy == what) it.copy(busy = null) else it }
+            touch(settings.get())
+        }
+    }
+
+    private suspend fun fastCommand(pcm: FloatArray): Transcription? {
+        if (!usesFast(settings.get())) return null
+        return withFast("Listening") { engine ->
+            val spoken = onlySpeech(pcm)
+            val text = if (spoken.isEmpty()) "" else engine.transcribe(spoken)
+            Transcription("hi", if (text.isBlank()) emptyList() else listOf(TranscriptSegment(0, spoken.size * 1000L / StreamingStt.SAMPLE_RATE, text)))
+        }
+    }
+
+    /** A meeting recording when only the streaming model is installed: the same pieces Whisper would get, one after the other. */
+    private suspend fun fastWindow(pcm: FloatArray, offsetMs: Long, onProgress: (Int, Int) -> Unit): Transcription = withFast("Transcribing meeting") { engine ->
+        val speechParts = vadModel.takeIf { it.isFile }?.let { runCatching { VoiceActivity.segments(it, pcm) }.getOrNull() }
+        val chunks = if (speechParts != null) ChunkPlanner.plan(pcm, speechParts) else ChunkPlanner.planByEnergy(pcm)
+        val out = ArrayList<TranscriptSegment>()
+        for ((i, c) in chunks.withIndex()) {
+            if (heat.stopped) break
+            onProgress(i, chunks.size)
+            val text = engine.transcribe(pcm.copyOfRange(c.start, c.end))
+            if (text.isNotBlank()) out += TranscriptSegment(offsetMs + c.start * 1000L / StreamingStt.SAMPLE_RATE, offsetMs + c.end * 1000L / StreamingStt.SAMPLE_RATE, text)
+        }
+        onProgress(chunks.size, chunks.size)
+        Transcription("hi", out)
+    }
+
     /** Loads the speech model while the user is still speaking, so that the words are there soon after the last one. */
     suspend fun prepareToHear() {
+        if (usesFast(settings.get())) { runCatchingWork { withFast("Getting ready") { } }; return }
         if (sttAvailable()) runCatchingWork { withStt(spokenLanguage(), "Getting ready", alone = false) { _, _ -> } }
     }
 
@@ -241,6 +289,7 @@ class AiRuntime(
         try {
             // Somebody is waiting for these words; getting the language model ready is not urgent.
             if (warming) llm?.cancel()
+            fastCommand(pcm)?.let { return it }
             return withStt(spokenLanguage(), "Listening", alone = false) { m, s ->
                 val spoken = onlySpeech(pcm)
                 // A speech model given noise "hears" words in it. Nobody spoke, so nothing was said.
@@ -259,6 +308,7 @@ class AiRuntime(
     /** One window of a long recording; [offsetMs] is where the window starts in the whole recording. */
     suspend fun transcribeWindow(pcm: FloatArray, offsetMs: Long, onProgress: (Int, Int) -> Unit): Transcription {
         val want = spokenLanguage()
+        if (sttIdFor(settings.get(), want) == null && models.isInstalled(FAST_STT_ID)) return fastWindow(pcm, offsetMs, onProgress)
         return withStt(want, "Transcribing meeting", alone = true) { m, s ->
             m.transcribeLong(pcm, languageFor(m, s, sttId), threads(s), vadModel.takeIf { it.isFile }, offsetMs = offsetMs, shouldStop = { heat.stopped }, onProgress = onProgress)
         }
@@ -294,7 +344,7 @@ class AiRuntime(
     }
 
     private fun closeLlm() { llm?.close(); llm = null; llmId = null; _status.update { it.copy(llmLoaded = null) } }
-    private fun closeStt() { stt?.close(); stt = null; sttId = null; _status.update { it.copy(sttLoaded = null) } }
+    private fun closeStt() { stt?.close(); stt = null; sttId = null; fast?.close(); fast = null; _status.update { it.copy(sttLoaded = null) } }
 
     /** Frees every model that is not in the middle of a request. */
     suspend fun release(keepSpeech: Boolean = false) {
@@ -381,6 +431,8 @@ class AiRuntime(
         /** Below this much free memory the two models are not kept together, nor kept in the background. */
         private const val SHARE_MIN_FREE_BYTES = 1536L * 1024 * 1024
         private const val OTHER_WAIT_MS = 10_000L
+        /** The streaming Hindi model: see [StreamingStt]. */
+        const val FAST_STT_ID = "stt-hi-stream"
     }
 }
 

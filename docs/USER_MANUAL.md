@@ -52,6 +52,11 @@ Things to know:
 
 ## Talking to it like the phone's assistant
 
+**For fast answers install the "Streaming Hindi" speech model** (28 MB): Settings > AI models > Speech recognition
+> Download, or run `bash scripts/phone.sh` in Termux, which fetches it with the other recommended models. With
+it a spoken request is written in well under a second; with the older Whisper model alone it takes five to six
+seconds on this phone.
+
 You do not have to open the app. Make it the phone's assistant once:
 
 1. **Settings > Phone actions > Choose** (in the app). Android's settings open.

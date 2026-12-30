@@ -81,7 +81,7 @@ class FastPathTest {
     }
 
     @Test fun doubtAdviceThePastAndDescriptionsStillGoToTheModel() {
-        for (said in listOf("शायद कल बैंक जाना है", "कल बैंक जाना था", "मुझे बैंक जाना चाहिए", "आज मौसम सुहाना है", "कल का माल पुराना है", "GST return file kar diya hai", "bank jana hai ya nahi",
+        for (said in listOf("शायद कल बैंक जाना है", "कल बैंक जाना था", "मुझे बैंक जाना चाहिए", "आज मौसम सुहाना है", "कल का माल पुराना है", "Verma ka order complete nahi hua", "bank jana hai ya nahi",
             "Sharma ji se milna hai", "याद रखना", "कल बैंक मत जाना", "अगर Verma आए तो कल बैंक जाना है", "मैं सोच रहा हूँ कि कल बैंक जाना है"))
             assertNull(said, FastPath.parse(said, now))
         assertNull("switched off in Settings", FastPath.parse("कल बैंक जाना है", now, dictation = false))
@@ -92,5 +92,16 @@ class FastPathTest {
         assertEquals(listOf("कल बैंक जाना है", "परसों 5 बजे Verma से मिलना है"), split("कल बैंक जाना है और परसों 5 बजे Verma से मिलना है", now, true))
         assertNull("one task about two things", split("कल दूध और ब्रेड लाना है", now, true))
         assertNull(split("कल बैंक जाना है और परसों 5 बजे Verma से मिलना है", now, false))
+    }
+
+    @Test fun theWordingDecidesWhatTheModelOnlyHasToAnswer() {
+        fun type(said: String) = FastPath.parse(said, now)?.type
+        assertEquals(IntentType.COMPLETE_TASK, type("GST return file kar diya hai")); assertEquals(IntentType.COMPLETE_TASK, type("बैंक का काम हो गया"))
+        assertEquals(IntentType.DECISION_SUPPORT, type("क्या मुझे नया warehouse लेना चाहिए, सही रहेगा"))
+        for (q in listOf("GST में input tax credit क्या होता है", "explain input tax credit", "tell me about the capital of Australia", "ब्याज कैसे निकालते हैं समझाओ", "why is the sky blue"))
+            assertEquals(q, IntentType.QUERY, type(q))
+        // A request, a negation or a plain remark is still read by the model.
+        for (said in listOf("Verma ka order complete nahi hua", "क्या तुम कल 5 बजे मीटिंग रख सकते हो", "hello", "कल Verma आया था"))
+            assertNull(said, type(said))
     }
 }

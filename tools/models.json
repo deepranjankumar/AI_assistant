@@ -9,7 +9,12 @@
       {"name": "ggml-tiny-q8_0.bin", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q8_0.bin", "sha256": "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca", "bytes": 43537433}]},
     {"id": "embed-gemma2", "kind": "EMBEDDING", "recommended": true, "files": [
       {"name": "embeddinggemma-2-Q8_0.gguf", "url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf", "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135", "bytes": 309855456}]},
-    {"id": "stt-hindi-small", "kind": "STT", "recommended": true, "files": [
+    {"id": "stt-hi-stream", "kind": "STT", "recommended": true, "files": [
+      {"name": "lekhan-hi-encoder.int8.onnx", "url": "https://huggingface.co/Henil1/indic-lekhan/resolve/main/320ms/encoder.int8.onnx", "sha256": "b164c1c0a413e48fa20caaefb723295f443e339f220174628765a931dacc89d9", "bytes": 26601373},
+      {"name": "lekhan-hi-decoder.int8.onnx", "url": "https://huggingface.co/Henil1/indic-lekhan/resolve/main/320ms/decoder.int8.onnx", "sha256": "ffd6830adb9da04c91dfea514a8a5b546ee55dd3b0d61e82cb61ed1966db4100", "bytes": 1052689},
+      {"name": "lekhan-hi-joiner.int8.onnx", "url": "https://huggingface.co/Henil1/indic-lekhan/resolve/main/320ms/joiner-hi.int8.onnx", "sha256": "c78586bd1b181b739c68dde3ce1b966176bd56044ab9401a6ebd70eee167d0ed", "bytes": 781479},
+      {"name": "lekhan-hi-tokens.txt", "url": "https://huggingface.co/Henil1/indic-lekhan/resolve/main/320ms/tokens.txt", "sha256": "7b954984d94ed30f54a41e1f24e397f97c81d77bf0436f1102b05fe2d5605c67", "bytes": 20578}]},
+    {"id": "stt-hindi-small", "kind": "STT", "recommended": false, "files": [
       {"name": "ggml-hindi-small-q5_1.bin", "url": "https://huggingface.co/Manish881/voicyos-whisper-hindi-small-ggml/resolve/main/ggml-hindi-small-q5_1.bin", "sha256": "6813fed7ffa6c3fa14490c1f1788d2d8b6e3b7badf59a2f75fb4c5c21cf00f3f", "bytes": 190085487}]},
     {"id": "stt-turbo", "kind": "STT", "recommended": false, "files": [
       {"name": "ggml-large-v3-turbo-q5_0.bin", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin", "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "bytes": 574041195}]},

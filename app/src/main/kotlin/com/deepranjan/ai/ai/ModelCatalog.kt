@@ -71,8 +71,18 @@ object ModelCatalog {
                 "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135", 309_855_456))
         ),
         ModelSpec(
-            id = "stt-hindi-small", kind = ModelKind.STT, title = "Whisper small, Hindi-tuned (Q5)", recommended = true, hindiTuned = true,
-            summary = "For Hindi and Hinglish speech: 12.7% word error on real Hindi recordings, versus 59% for the standard small model. 190 MB.",
+            id = "stt-hi-stream", kind = ModelKind.STT, title = "Streaming Hindi (Zipformer, int8)", recommended = true, hindiTuned = true,
+            summary = "For spoken requests in Hindi and Hinglish. Made for phones with few fast cores: about ten times faster than Whisper small. Writes Hindi script only. 28 MB.",
+            license = "CC BY 4.0 (Henil1/indic-lekhan; trained on AI4Bharat IndicVoices, Kathbath and Shrutilipi)",
+            files = listOf(
+                ModelFile("lekhan-hi-encoder.int8.onnx", "$HF/Henil1/indic-lekhan/resolve/main/320ms/encoder.int8.onnx", "b164c1c0a413e48fa20caaefb723295f443e339f220174628765a931dacc89d9", 26_601_373),
+                ModelFile("lekhan-hi-decoder.int8.onnx", "$HF/Henil1/indic-lekhan/resolve/main/320ms/decoder.int8.onnx", "ffd6830adb9da04c91dfea514a8a5b546ee55dd3b0d61e82cb61ed1966db4100", 1_052_689),
+                ModelFile("lekhan-hi-joiner.int8.onnx", "$HF/Henil1/indic-lekhan/resolve/main/320ms/joiner-hi.int8.onnx", "c78586bd1b181b739c68dde3ce1b966176bd56044ab9401a6ebd70eee167d0ed", 781_479),
+                ModelFile("lekhan-hi-tokens.txt", "$HF/Henil1/indic-lekhan/resolve/main/320ms/tokens.txt", "7b954984d94ed30f54a41e1f24e397f97c81d77bf0436f1102b05fe2d5605c67", 20_578))
+        ),
+        ModelSpec(
+            id = "stt-hindi-small", kind = ModelKind.STT, title = "Whisper small, Hindi-tuned (Q5)", hindiTuned = true,
+            summary = "For long meeting recordings in Hindi and Hinglish: 12.7% word error on real Hindi recordings. Several seconds for every spoken request on a phone, so requests use the streaming model when it is installed. 190 MB.",
             license = "Apache-2.0 (vasista22/whisper-hindi-small, IIT Madras Speech Lab)",
             files = listOf(ModelFile("ggml-hindi-small-q5_1.bin", "$HF/Manish881/voicyos-whisper-hindi-small-ggml/resolve/main/ggml-hindi-small-q5_1.bin",
                 "6813fed7ffa6c3fa14490c1f1788d2d8b6e3b7badf59a2f75fb4c5c21cf00f3f", 190_085_487))

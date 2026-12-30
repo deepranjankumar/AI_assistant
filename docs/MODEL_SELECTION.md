@@ -87,6 +87,38 @@ them in Hindi, English and Hinglish, and 12 unrelated questions.
 
 The gap between 0.69 and 0.76 is where the retrieval threshold sits (`HybridRetriever`).
 
+## Speed on the phone's kind of processor (version 1.5.0)
+
+The phone (Nothing Phone (2a) Plus, Dimensity 7350 Pro) has two fast cores (Cortex-A715) and six slow ones;
+published Geekbench 6 results are about 1,195 single-core and 2,630 multi-core, so heavy work runs on two
+cores. To estimate its speed, the app's own native code was pinned to two efficiency cores of the development
+laptop (i5-1335U), which score about the same per core, with two threads. This is an estimate: the phone's
+vector instructions are narrower, so it may be slower still. The phone itself has not been measured.
+
+| What | Model | On two phone-like cores |
+|---|---|---|
+| Writing a spoken request (45 recordings, 85 s of speech) | Whisper small, Hindi-tuned, 190 MB | **5.6 s a request** (3 times slower than the speech itself) |
+| | **Streaming Zipformer, Hindi (Henil1/indic-lekhan, int8), 28 MB** | **0.4 s a request** (0.2 to 0.9 s) |
+| Requests understood by the app's rules, same recordings | Whisper small with the vocabulary hint / streaming Zipformer | 45 of 45 / 43 of 45 |
+| Saying 2 s of Hindi | Piper voice | 0.3 s |
+| Classifying one sentence | Gemma 4 E2B | 16 s |
+| Answering a question, instructions not read yet / already read | Gemma 4 E2B | first word after 8.8 s, done in 25 s / first word after 0.5 s, done in 7.5 s; 6 tokens a second |
+| The same | Qwen 3.5 2B | first word after 20 s every time (it cannot keep its instructions), done in 27 to 29 s |
+
+What follows from it:
+
+- **Spoken requests use the streaming model.** It was trained for low-end phones on 328 hours of Hindi (AI4Bharat
+  IndicVoices, Kathbath, Shrutilipi; 16% word error on conversational speech by its author's measurement) and
+  writes Hindi script only. Whisper small stays available for long meeting recordings.
+- **The language model no longer classifies spoken sentences.** The wording decides (a task, a finished task, an
+  idea to weigh, a question), and the model only answers. Its instructions then stay read between questions.
+- **The language model is not loaded when the assistant sheet opens.** Loading it took the two fast cores away
+  from speech recognition.
+- **Gemma 4 E2B stays the language model.** Qwen is not faster in use. A model of half the size would write about
+  twice as fast, with weaker Hindi; none was tested.
+- No Hindi fine-tune of Whisper base or tiny in the app's format was found; an official sherpa-onnx streaming
+  model for Hindi does not exist, the one used is a community model.
+
 ## Speech recognition
 
 Test (`tools/speech-eval/eval_stt.py`): 30 human recordings from the public FLEURS Hindi set, and
