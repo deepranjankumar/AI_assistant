@@ -3,6 +3,8 @@ package com.deepranjan.ai.ai
 import android.app.ActivityManager
 import android.content.Context
 import android.os.PowerManager
+import com.deepranjan.ai.core.device.DeviceTooHotException
+import com.deepranjan.ai.core.device.HeatGuard
 import com.deepranjan.ai.core.llm.LlmEngine
 import com.deepranjan.ai.core.llm.LlmMessage
 import com.deepranjan.ai.core.llm.LlmRequest
@@ -32,21 +34,22 @@ data class AiStatus(
     val lastTokensPerSecond: Double = 0.0
 )
 
-class DeviceTooHotException : Exception("The phone is too hot to run the AI model right now. Let it cool down and try again.")
-
 /**
  * Loads models when they are needed and lets go of them when they are not.
  *
  * An 8 GB phone cannot keep a language model and a speech model resident together and stay
  * pleasant to use, so only one of the two is ever loaded; the other is released first. Models are
- * also released after a short idle period, when the system reports memory pressure, and never
- * started while the phone reports severe heat.
+ * also released after a short idle period and when the system reports memory pressure.
+ *
+ * All heavy work runs under the heat guard: it is not started on a phone that is too hot, and if
+ * the phone reaches the limit while it runs, it is stopped and every model is unloaded.
  */
 class AiRuntime(
     private val context: Context,
     private val models: ModelManager,
     private val settings: SettingsStore,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    val heat: HeatGuard
 ) {
     private val heavy = Mutex()                 // language model or speech model, one at a time
     private val light = Mutex()                 // embedding model
@@ -98,9 +101,17 @@ class AiRuntime(
         return if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) minOf(base, 2) else base
     }
 
-    private fun checkHeat() {
-        val pm = context.getSystemService(PowerManager::class.java)
-        if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) throw DeviceTooHotException()
+    /**
+     * Runs heavy work under the heat guard. Call with the heavy lock held. When the phone is too
+     * hot, before or during the work, every model is unloaded so that nothing keeps computing and
+     * the memory is given back, and the caller gets a [DeviceTooHotException].
+     */
+    private suspend fun <T> guarded(block: suspend () -> T): T = try {
+        heat.guard(abort = ::cancelGeneration, block = block)
+    } catch (e: DeviceTooHotException) {
+        closeLlm(); closeStt()
+        if (light.tryLock()) { try { embedder?.close(); embedder = null; embedderId = null } finally { light.unlock() } }
+        throw e
     }
 
     private fun memorySaver(s: AppSettings): Boolean = when (s.memoryMode) {
@@ -119,22 +130,23 @@ class AiRuntime(
     suspend fun <T> withLlm(what: String = "Thinking", block: suspend (LlmEngine) -> T): T = heavy.withLock {
         val s = settings.get()
         val id = activeLlmId(s) ?: throw LlmUnavailableException("No language model is installed. Open Settings > AI models to add one.")
-        checkHeat()
         _status.update { it.copy(busy = what) }
         try {
-            if (llm == null || llmId != id) {
-                closeStt(); closeLlm()
-                _status.update { it.copy(busy = "Loading model") }
-                val file = models.primaryFile(id) ?: throw LlmUnavailableException("The language model file is missing. Reinstall it in Settings > AI models.")
-                llm = LlamaModel.load(file, contextSize = s.contextSize, threads = threads(s), backendDir = nativeDir, memorySaver = memorySaver(s))
-                llmId = id
-                _status.update { it.copy(llmLoaded = id, busy = what) }
+            guarded {
+                if (llm == null || llmId != id) {
+                    closeStt(); closeLlm()
+                    _status.update { it.copy(busy = "Loading model") }
+                    val file = models.primaryFile(id) ?: throw LlmUnavailableException("The language model file is missing. Reinstall it in Settings > AI models.")
+                    llm = LlamaModel.load(file, contextSize = s.contextSize, threads = threads(s), backendDir = nativeDir, memorySaver = memorySaver(s))
+                    llmId = id
+                    _status.update { it.copy(llmLoaded = id, busy = what) }
+                }
+                // Applied on every request, so a change of setting or a warm phone takes effect at once.
+                llm!!.setThreads(threads(s))
+                val result = block(llm!!)
+                llm?.lastStats?.let { st -> _status.update { it.copy(lastTokensPerSecond = st.tokensPerSecond) } }
+                result
             }
-            // Applied on every request, so a change of setting or a warm phone takes effect at once.
-            llm!!.setThreads(threads(s))
-            val result = block(llm!!)
-            llm?.lastStats?.let { st -> _status.update { it.copy(lastTokensPerSecond = st.tokensPerSecond) } }
-            result
         } finally {
             _status.update { it.copy(busy = null) }
             touch(s)
@@ -148,17 +160,18 @@ class AiRuntime(
     private suspend fun <T> withStt(language: String, what: String, block: suspend (WhisperModel, AppSettings) -> T): T = heavy.withLock {
         val s = settings.get()
         val id = sttIdFor(s, language) ?: throw LlmUnavailableException("No speech recognition model is installed. Open Settings > AI models to add one.")
-        checkHeat()
         _status.update { it.copy(busy = what) }
         try {
-            if (stt == null || sttId != id) {
-                closeLlm(); closeStt()
-                val file = models.primaryFile(id) ?: throw LlmUnavailableException("The speech model file is missing. Reinstall it in Settings > AI models.")
-                stt = WhisperModel.load(file)
-                sttId = id
-                _status.update { it.copy(sttLoaded = id) }
+            guarded {
+                if (stt == null || sttId != id) {
+                    closeLlm(); closeStt()
+                    val file = models.primaryFile(id) ?: throw LlmUnavailableException("The speech model file is missing. Reinstall it in Settings > AI models.")
+                    stt = WhisperModel.load(file)
+                    sttId = id
+                    _status.update { it.copy(sttLoaded = id) }
+                }
+                block(stt!!, s)
             }
-            block(stt!!, s)
         } finally {
             _status.update { it.copy(busy = null) }
             touch(s)
@@ -179,7 +192,7 @@ class AiRuntime(
     suspend fun transcribeWindow(pcm: FloatArray, offsetMs: Long, onProgress: (Int, Int) -> Unit): Transcription {
         val want = settings.get().sttLanguage.let { if (it == "auto") "hi" else it }
         return withStt(want, "Transcribing meeting") { m, s ->
-            m.transcribeLong(pcm, languageFor(m, s, sttId), threads(s), vadModel.takeIf { it.isFile }, offsetMs = offsetMs, onProgress = onProgress)
+            m.transcribeLong(pcm, languageFor(m, s, sttId), threads(s), vadModel.takeIf { it.isFile }, offsetMs = offsetMs, shouldStop = { heat.stopped }, onProgress = onProgress)
         }
     }
 
@@ -189,6 +202,7 @@ class AiRuntime(
     suspend fun embed(text: String, isQuery: Boolean): FloatArray? = light.withLock {
         val s = settings.get()
         val id = activeEmbedId(s) ?: return null
+        if (heat.isHot()) return null               // too hot: search falls back to keywords until the phone has cooled
         if (embedder == null || embedderId != id) {
             embedder?.close(); embedder = null
             val file = models.primaryFile(id) ?: return null
@@ -245,9 +259,8 @@ class AiRuntime(
         heavy.withLock {
             val s = settings.get()
             val id = activeLlmId(s) ?: throw LlmUnavailableException("No language model is installed. Open Settings > AI models to add one.")
-            checkHeat()
             _status.update { it.copy(busy = "Tuning for this phone") }
-            try {
+            try { guarded {
                 if (llm == null || llmId != id) {
                     closeStt(); closeLlm()
                     val file = models.primaryFile(id) ?: throw LlmUnavailableException("The language model file is missing.")
@@ -264,10 +277,9 @@ class AiRuntime(
                     val r = m.generate(LlmRequest(listOf(LlmMessage.user("$BENCH_PROMPT ($t)")), maxTokens = TUNE_TOKENS, temperature = 0f))
                     speeds[t] = r.tokensPerSecond
                     if (t == candidates.first()) promptSpeed = m.lastStats?.promptTokensPerSecond ?: 0.0
-                    val pm = context.getSystemService(PowerManager::class.java)
-                    if (pm.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) break      // stop before the phone overheats
+                    if (heat.stopped) break                 // too hot: the guard reports it as soon as this returns
                 }
-            } finally {
+            } } finally {
                 _status.update { it.copy(busy = null) }
                 touch(s)
             }

@@ -15,6 +15,7 @@ import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -82,6 +83,7 @@ class WakeWordService : Service() {
     companion object {
         const val ACTION_STOP = "com.deepranjan.ai.action.STOP_LISTENING"
         const val WAKE_MODEL_ID = "wake-tiny"
+        private const val HEAT_CHECK_MS = 15_000L
         val state = MutableStateFlow(State())
 
         /** Why listening cannot start, or null when it can. */
@@ -147,6 +149,7 @@ class WakeWordService : Service() {
     }
 
     private suspend fun run(graph: AppGraph) {
+        graph.heat.check()                  // not started on a phone that is too hot
         val file = graph.models.primaryFile(WAKE_MODEL_ID) ?: error("The wake-word model is missing")
         val gateModel = withContext(Dispatchers.IO) { WhisperModel.load(file) }
         val capture = WakeCapture { head ->
@@ -158,7 +161,7 @@ class WakeWordService : Service() {
             status("Say \"Hey Deep\"")
             while (scope.isActive) {
                 if (MicArbiter.neededElsewhere || MicArbiter.speaking || MeetingRecordingService.state.value.recording) { delay(400); continue }
-                val audio = listen(capture) ?: continue
+                val audio = listen(graph, capture) ?: continue
                 state.update { it.copy(wakes = it.wakes + 1) }
                 runCatching { turn(graph, audio) }.onFailure { e -> state.update { it.copy(lastHeard = "Problem: ${e.message ?: e.javaClass.simpleName}") } }
                 status("Say \"Hey Deep\"")
@@ -170,7 +173,7 @@ class WakeWordService : Service() {
 
     /** Holds the microphone until an utterance that began with the wake words has ended. Null when the microphone is needed elsewhere. */
     @SuppressLint("MissingPermission")
-    private suspend fun listen(capture: WakeCapture): FloatArray? = withContext(Dispatchers.IO) {
+    private suspend fun listen(graph: AppGraph, capture: WakeCapture): FloatArray? = withContext(Dispatchers.IO) {
         val min = AudioRecord.getMinBufferSize(Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // Four seconds of buffer: the microphone keeps filling it while the wake words are being checked.
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, Audio.SAMPLE_RATE * 2 * 4))
@@ -179,9 +182,15 @@ class WakeWordService : Service() {
         val f = FloatArray(frame.size)
         capture.reset()
         MicArbiter.heldByWakeWord = true
+        var nextHeatCheck = SystemClock.elapsedRealtime() + HEAT_CHECK_MS
         try {
             rec.startRecording()
             while (scope.isActive) {
+                // Listening checks every sound with a speech model. On a phone that is too hot it stops, and says so.
+                if (SystemClock.elapsedRealtime() >= nextHeatCheck) {
+                    nextHeatCheck = SystemClock.elapsedRealtime() + HEAT_CHECK_MS
+                    if (graph.heat.isHot()) throw graph.heat.reportStopped()
+                }
                 if (MicArbiter.neededElsewhere || MicArbiter.speaking || MeetingRecordingService.state.value.recording) return@withContext null
                 val n = rec.read(frame, 0, frame.size)
                 if (n <= 0) { delay(200); return@withContext null }

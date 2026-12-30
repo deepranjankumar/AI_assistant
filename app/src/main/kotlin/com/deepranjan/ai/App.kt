@@ -10,6 +10,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import com.deepranjan.ai.ai.AiRuntime
 import com.deepranjan.ai.ai.Assistant
+import com.deepranjan.ai.ai.HeatProtection
 import com.deepranjan.ai.ai.MemoryIndex
 import com.deepranjan.ai.ai.ModelManager
 import com.deepranjan.ai.ai.PlannerService
@@ -47,7 +48,9 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
         private set
     val repo = Repository(db)
     val models = ModelManager(context)
-    val ai = AiRuntime(context, models, settings, scope)
+    /** Stops AI work when the phone is hotter than the limit in Settings. */
+    val heat = HeatProtection.create(context, settings, scope)
+    val ai = AiRuntime(context, models, settings, scope, heat)
     val memory = MemoryIndex(repo, ai, settings)
     val planner = PlannerService(repo, settings, ai)
     val scheduler = AutomationScheduler(context, repo, settings)

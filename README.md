@@ -20,6 +20,8 @@ There is no account, no cloud service and no paid API.
   I will come at five", which is read back and sent only after you say yes; "analyse my last
   message"; "mail Verma ji that the quotation comes on Friday", opened filled in for you to send.
   The app itself still sends nothing over the internet.
+- **Heat protection**: above a battery temperature you choose (default 42 °C) the AI work is
+  stopped at once and the models are unloaded; it resumes when the phone has cooled by 3 °C.
 
 Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 17. Minimum Android 12.
 
@@ -27,8 +29,8 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 
 | What | State |
 |---|---|
-| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching logic | Built. 77 automated tests pass on a laptop. |
-| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules | Built. 36 automated tests pass on a laptop against a simulated Android framework. |
+| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 86 automated tests pass on a laptop. |
+| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 40 automated tests pass on a laptop against a simulated Android framework. |
 | Real AI models through the app's own native code | Built. 15 tests with the real models pass on a laptop (x86-64). |
 | The same models as ARM code for the phone's processor type | 6 of 6 checks pass under ARM CPU emulation on a laptop. |
 | Release APK (arm64) and its on-phone tests | Built, signed, committed in `dist/`. |

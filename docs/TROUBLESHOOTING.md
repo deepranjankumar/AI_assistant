@@ -40,7 +40,10 @@
 |---|---|
 | "No language model is installed" | Install one in Settings > AI models. Until then the app is in basic mode. |
 | Replies take very long | Settings > AI > Measure speed. Try different thread counts; enable Memory saver; reduce context to 2048; or use the smaller Qwen 3.5 2B. |
-| "The phone is too hot" | The app will not start the model at severe temperature. Let the phone cool; take it off the charger and out of its case. |
+| "The phone is too hot" / "The AI was stopped because the phone is too hot" | Heat protection. The message says what was measured and at what temperature the AI works again (3 °C below your limit). Let the phone cool; take it off the charger and out of its case. |
+| The AI stops for heat too often | Settings > Heat protection: raise the limit one step (the card shows the current battery temperature; in a hot room or while charging it can sit near 40 °C). Fewer processor threads (Settings > AI) also make less heat. |
+| The app closed itself with a "too hot" notification | The AI work did not stop within ten seconds of being told to, so the app ended its own process. Nothing saved is lost; reminders still arrive. Open the app again when the phone has cooled. If it happens repeatedly, report it. |
+| The phone gets hot although the limit was not reached | The limit is a battery temperature, and the battery warms more slowly than the processor. Choose a lower limit. |
 | A date or time was understood wrongly | Say it more explicitly ("30 December at 5 pm"). Then correct the task in Tasks. Dates are read by fixed rules; please note the exact sentence so the rule can be extended. |
 | It says nothing is saved, but it is | Search for it in Memory. If the embedding model was installed after the fact was saved, searching once indexes it. |
 | An answer is wrong | Answers are built only from saved records by a small model. Check the record itself; correct or delete wrong memories in Memory. |

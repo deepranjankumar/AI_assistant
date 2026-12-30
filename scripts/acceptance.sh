@@ -153,6 +153,9 @@ fi
 adb shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
 step "On the device: every feature, through the app's own code (takes a while; the model is measured at several settings)"
 instrument "AcceptanceTest" || FAILED=1
+# The heat check makes the phone report a made-up battery temperature. It puts the real one back itself;
+# this is for the case where the test was interrupted before it could.
+adb shell dumpsys battery reset >/dev/null 2>&1 || true
 
 step "On the device: encryption, database, native libraries, alarms, backup"
 if instrument "DeviceTest"; then note "device-suite" "Encryption, encrypted database, native libraries, system alarms, backup, app start" "pass" "All device checks passed."
@@ -201,6 +204,24 @@ else echo "the process could not be killed from here (still $PID_AFTER)"; KILLED
 sleep 130
 instrument "RecoverySteps#verify" label kill || FAILED=1
 [ "$KILLED" = "1" ] || note "kill-note" "Process kill" "info" "The app's process could not be killed from outside on this device, so the check above only shows that the reminder was delivered with the app in the background."
+
+step "Heat protection: AI work that will not stop makes the app close itself (about half a minute)"
+# The test starts work that ignores every request to stop and makes the phone report a temperature above
+# the limit. The app must then end its own process, which the test runner reports as a crashed process.
+HK=$(adb shell am instrument -w -r -e profile "$PROFILE" -e class "$APP_ID.RecoverySteps#heatStuck" "$RUNNER" 2>&1 || true)
+echo "$HK" >> "$LOG"
+adb shell dumpsys battery reset >/dev/null 2>&1 || true
+HK_TOLD=$(adb shell dumpsys notification --noredact 2>/dev/null | grep -c "Deepranjan AI was closed" || true)
+HK_TITLE="Heat protection, last resort: the app closes itself if AI work will not stop"
+if echo "$HK" | grep -q "Process crashed"; then
+    if [ "${HK_TOLD:-0}" != "0" ]; then echo "the app closed itself and left a notification saying why"
+        note "heat-kill" "$HK_TITLE" "pass" "Work that ignored every request to stop was running when the reported temperature went over the limit. The app ended its own process and left a notification saying why."
+    else echo "the app closed itself, but no notification was found"
+        note "heat-kill" "$HK_TITLE" "fail" "The app ended its own process but no notification explaining it was found."; FAILED=1; fi
+elif echo "$HK" | grep -q "^OK ("; then echo "skipped (the heat limit is off, or this device does not let a test change the reported temperature)"
+    note "heat-kill" "$HK_TITLE" "info" "Skipped: the heat limit is switched off, or this device does not let a test change the battery temperature it reports."
+else echo "FAILED: the app did not close itself"; echo "$HK" | grep -E "FAILURES|shortMsg|AssertionError" | head -3
+    note "heat-kill" "$HK_TITLE" "fail" "Work that ignored every request to stop kept running on a phone reporting a temperature over the limit, and the app did not close itself."; FAILED=1; fi
 
 if [ "$REBOOT" = "1" ]; then
     step "Recovery: restart of the phone (about 6 minutes)"

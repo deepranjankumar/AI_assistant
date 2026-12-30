@@ -1,6 +1,7 @@
 package com.deepranjan.ai.ai
 
 import com.deepranjan.ai.agent.DeviceAgent
+import com.deepranjan.ai.core.device.DeviceTooHotException
 import com.deepranjan.ai.core.agent.WakePhrase
 import com.deepranjan.ai.core.assistant.IntentInterpreter
 import com.deepranjan.ai.core.assistant.IntentType

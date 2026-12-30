@@ -50,16 +50,19 @@ class WhisperModel private constructor(
      * feeds silence to the recogniser.
      *
      * @param offsetMs added to every timestamp, for callers that feed a recording in windows.
+     * @param shouldStop asked before every chunk; when it answers true the rest is left out.
      */
     suspend fun transcribeLong(
         pcm: FloatArray, language: String = "hi", threads: Int = LlamaModel.defaultThreads(), vadModel: File? = null,
-        prompt: String = "", beamSize: Int = 1, offsetMs: Long = 0, onProgress: ((done: Int, total: Int) -> Unit)? = null
+        prompt: String = "", beamSize: Int = 1, offsetMs: Long = 0, shouldStop: (() -> Boolean)? = null,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): Transcription {
         val speech = if (vadModel != null && vadModel.isFile) VoiceActivity.segments(vadModel, pcm, threads, dispatcher) else null
         val chunks = if (speech != null) ChunkPlanner.plan(pcm, speech) else ChunkPlanner.planByEnergy(pcm)
         val out = ArrayList<TranscriptSegment>()
         var lang = language
-        chunks.forEachIndexed { i, c ->
+        for ((i, c) in chunks.withIndex()) {
+            if (shouldStop?.invoke() == true) break
             onProgress?.invoke(i, chunks.size)
             val t = transcribe(pcm.copyOfRange(c.start, c.end), lang, threads, shortAudio = true, prompt = prompt, beamSize = beamSize)
             if (lang == "auto" && t.language.isNotEmpty()) lang = t.language      // decide once, then stay consistent

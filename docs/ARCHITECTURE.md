@@ -199,8 +199,16 @@ battery managers can delay work unless the app's battery use is set to unrestric
   on `onLowMemory`;
 - is warmed up when the Assistant screen opens: the model is loaded and reads the fixed command
   instructions then, so the first request is not the slow one;
-- refuses to start heavy work when the phone reports severe thermal status and drops to two
-  threads at moderate;
+- runs all heavy work under the heat guard (`core/device/Heat.kt`, wired in `HeatProtection`):
+  work is not started when the battery is at or above the limit set in Settings (default 42 °C)
+  or Android reports severe thermal status; while work runs the reading is checked every three
+  seconds, and at the limit the native abort flag is set (repeatedly, because work made of several
+  steps clears it at each step), the caller gets `DeviceTooHotException` instead of a partial
+  result, and every model is unloaded. Work resumes 3 °C below the limit. If the native code has
+  not returned ten seconds after the abort, the app kills its own process (not during a meeting
+  recording). Alarms are unaffected by that. The battery temperature is used because it is the
+  only temperature an ordinary app can read; processor sensors are not accessible;
+- drops to two threads when Android reports moderate thermal status;
 - uses half the cores, between 2 and 4, by default (phones mix fast and slow cores); "Tune for
   this phone" in Settings, which the acceptance run also performs, measures the loaded model at
   2, 3, 4, 6 and 8 threads and keeps the fastest;

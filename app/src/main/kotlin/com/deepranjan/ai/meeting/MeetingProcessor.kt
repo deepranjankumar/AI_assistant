@@ -12,7 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.deepranjan.ai.App
 import com.deepranjan.ai.AppGraph
-import com.deepranjan.ai.ai.DeviceTooHotException
+import com.deepranjan.ai.core.device.DeviceTooHotException
 import com.deepranjan.ai.automation.Notifications
 import com.deepranjan.ai.core.llm.LlmUnavailableException
 import com.deepranjan.ai.core.meeting.MeetingReport
@@ -100,6 +100,7 @@ class MeetingProcessor(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         val donePct = ((offsetSamples / Audio.SAMPLE_RATE) * 80 / totalSeconds).toInt().coerceIn(0, 80)
                         note(graph, id, "Transcribing (${offsetMs / 60000} of ${m.durationMinutes} min)", donePct)
                         val heard = graph.ai.transcribeWindow(pcm, offsetMs) { _, _ -> }.segments
+                        if (diarizer != null) graph.heat.check()      // speaker labelling is heavy work too
                         val turns = if (diarizer != null) runCatching { diarizer.process(pcm, offsetMs) }.getOrDefault(emptyList()) else emptyList()
                         segments += SpeakerAssigner.assign(heard, turns)
                         offsetSamples += pcm.size

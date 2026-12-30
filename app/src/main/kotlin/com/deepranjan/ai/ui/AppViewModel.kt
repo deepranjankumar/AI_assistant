@@ -170,6 +170,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopSpeaking() { g.speaker.stop(); speakJob?.cancel(); speaking.value = false }
     fun cancelGeneration() = g.ai.cancelGeneration()
+    /** The phone's temperature as the heat protection sees it, for the Settings screen. */
+    fun heatNow(): String = com.deepranjan.ai.core.device.HeatPolicy.describe(g.heat.read()) + if (g.heat.stopped) " · the AI is stopped until the phone cools down" else ""
     fun clearChat() = launch { g.repo.clearChat() }
 
     private fun launch(block: suspend () -> Unit) { viewModelScope.launch { try { block() } catch (e: Exception) { toast(e.message ?: e.javaClass.simpleName) } } }
@@ -308,7 +310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Called whenever the app comes to the screen: the only moment Android allows the listener to (re)start. */
     fun resumeWakeWord() = launch {
         val ctx = getApplication<Application>()
-        if (g.settings.get().wakeWord && !WakeWordService.state.value.running && WakeWordService.blocker(ctx, g) == null) WakeWordService.start(ctx)
+        if (g.settings.get().wakeWord && !WakeWordService.state.value.running && WakeWordService.blocker(ctx, g) == null && !g.heat.isHot()) WakeWordService.start(ctx)
     }
 
     fun addPerson(spoken: String, contact: String) = launch { if (spoken.isNotBlank() && contact.isNotBlank()) g.settings.update { it.withPerson(spoken, contact) } }

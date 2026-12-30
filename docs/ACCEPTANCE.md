@@ -46,6 +46,8 @@ It ends with a report that says **READY**, **WORKS with some things slower than 
 | Calling by name | Looks up a contact by its spoken name through the phone's contacts and checks the right number comes out. **Nothing is dialled** | right number |
 | Messages | Posts a stand-in chat notification, has it read, drafts a reply, checks that nothing is sent before "yes" and exactly the draft is sent after it | sent only after yes; draft in 20 s or less |
 | "Hey Deep" (only if the optional wake-word model is installed) | Plays a recorded "Hey Deep, call papa" and other speech to the listener's own code; starts and stops the listening service | noticed, no false wake-up; 0.7 s or less per check |
+| Heat protection | While the language model is writing, the phone is told to report a battery temperature one degree above the limit (only the reported number changes; nothing is heated, and the real reading is restored). Checks that the work stops, the model is unloaded, a notification appears, new work is refused, and it works again after "cooling" | stops; within 6 s |
+| Heat protection, last resort | Work that ignores every request to stop is started and the reported temperature is raised over the limit. The app must end its own process and leave a notification saying why | process ended, notification present |
 | Offline | The in-app isolation test with the language model running: bytes sent and received must be zero | 0 and 0 |
 | Memory | App memory with the model loaded, and after release | released; under 5.5 GB loaded |
 | Encryption and storage | Keystore encryption, encrypted database file, backup opens only with its password | all pass |
@@ -66,6 +68,10 @@ setting to change. A check that does not work is **FAIL**.
 - Switches notification access on for the message check and off again, unless you had already switched it on.
 - Makes the app the digital assistant for a few seconds and puts your previous assistant back. Choosing it permanently is left to you.
 - Beeps and listens for a few seconds when the assistant sheet and the listening service are tried.
+- Makes the phone *report* a battery temperature just above your heat limit, twice, for under a
+  minute each time, and puts the real reading back. Nothing is heated. The second time the app
+  closes itself, which is the point of that check. If the run is interrupted at that moment and the
+  battery display looks wrong afterwards, `adb shell dumpsys battery reset` (or a restart) restores it.
 - Leaves the language model **tuned for the phone** (thread count, and memory saver if needed).
 - With `--with-reboot`: restarts the phone once and asks you to unlock it.
 

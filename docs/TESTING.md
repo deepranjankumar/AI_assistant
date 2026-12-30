@@ -13,19 +13,20 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **77 passed**, 0 failed |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **36 passed**, 0 failed |
+| Core logic (`:core:test`) | Laptop | **86 passed**, 0 failed |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **40 passed**, 0 failed |
 | Speech output parsing (`:engine:test`) | Laptop | **1 passed** |
 | Real models through the native bridge (`:engine:test` with models) | Laptop | **15 passed**, 0 failed |
 | Android build: debug APK (arm64 + x86-64), release APK (arm64, signed) | Laptop | **Builds** |
 | Production models on the phone's processor type (`scripts/arm64-check.sh`) | ARM emulation | **6 of 6 checks passed** |
 | On-device suite (`DeviceTest`) | Emulator (Android 17, x86-64) | **9 passed**, 0 failed |
 | Acceptance run (`scripts/acceptance.sh --emulator`) | Emulator (Android 17, x86-64) | **Completes with exit code 0 and no failure** (22 report lines; the device suite inside it 9 of 9); see below for how it was run |
+| Heat protection on a real Android system (the two heat checks of the acceptance run, run on their own) | Emulator (Android 17, x86-64) | **Both passed**: running model work stopped 5.1 s after the reported temperature crossed the limit; work that ignored the stop made the app end its own process after 13.5 s |
 | Anything | **Phone** | **Not run. No physical device was available.** |
 
 ## What each suite covers
 
-### Core logic: 77 tests, laptop
+### Core logic: 86 tests, laptop
 
 | Area | Examples of what is checked |
 |---|---|
@@ -45,8 +46,9 @@ Every result here says where it ran. Three places are possible:
 | Names | "पापा", "father" and "dad" find "Papa"; "शर्मा जी" finds "Sharma Ji"; "deepak" finds "दीपक भैया"; two Amits are not guessed between; an unknown name matches nobody |
 | Yes and no | "ok", "हाँ", "भेज दो", "send it" are yes; "नहीं", "मत भेजो", "cancel" are no; "make it shorter" is neither |
 | Wake words | The first check goes by sound ("He Deep", "Head deep", "hédip", "HD" pass; "Hello, how are you" does not); the wake words are removed from what the speech model wrote however it spelled them; overheard talk is ignored unless it is an unmistakable phone command; the listener checks each utterance once, ignores clicks, and costs nothing in silence |
+| Heat protection | Work stops at the limit and stays stopped until 3 °C cooler; "off" leaves Android's own severe-heat level in force; work is not started on a hot phone; work that is running is cut off within four seconds of the limit and its half-finished result is not used; work made of several steps is stopped at every step; work that ignores the stop is reported as stuck after ten seconds (which is when the app closes its process); the user is told once when it has cooled; the messages state the measured temperature and when it works again |
 
-### Android layer: 36 tests, laptop (Robolectric)
+### Android layer: 40 tests, laptop (Robolectric)
 
 These run the real application classes against Robolectric's simulation of the Android framework,
 with an unencrypted in-memory or file database (the SQLCipher library and the hardware keystore do
@@ -75,6 +77,7 @@ not exist on a JVM).
 | Email | The address comes from the contact; the mail app receives recipient, subject and body; the answer says the user presses Send |
 | A spoken exchange | Button, request, draft read out, "ओके", sent, all by voice; silence after "Send it?" cancels and leaves no open question; endless change requests are cut off without sending |
 | Real notifications | A `MessagingStyle` chat notification is parsed into sender, text and conversation; group summaries and status lines are ignored; only allowed apps are kept; the reply travels in the notification's own reply box; a message is answered at most once, also when its notification is seen again or the messenger adds the user's own reply to it; a newer message in the same chat can be answered again |
+| Heat protection | The battery temperature and Android's heat level are read from what the (simulated) system reports; the limit is a setting that is kept; work is refused at the limit, allowed under it, a changed limit applies at once, and with the limit off only Android's severe level stops work; running work is stopped, a notification names the temperature, and a second one follows when the phone has cooled |
 
 While adding these, a defect in the test setup itself was found and fixed: a background
 "heartbeat" job ran inside the unit tests with the real clock, which agreed with the tests' fixed
@@ -214,6 +217,8 @@ speed.)
 | Calling a contact by name, dry run | Passed: a contact created for the check was found through Android's contacts and its number came out; nothing was dialled |
 | Messages: read, draft, send only after yes | Ran: the real notification listener saw a chat notification; it was read; a reply was drafted; **nothing went out before "yes"; after it exactly the shown text was delivered through the notification's reply box**; notification access was switched off again |
 | "Hey Deep" | Ran: a recorded "Hey Deep, call papa" was noticed; three recordings of other speech caused no wake-up; the listening service started with its notification and stopped cleanly |
+| Heat protection: the AI stops at the limit | Passed (added after the complete run, run on its own): with the limit at 42 °C and the stand-in model writing, Android was told to report a battery temperature of 43 °C. The work stopped 5.1 s later (the check interval is 3 s), the model was unloaded, the notification appeared, new work was refused and the assistant said why in English and Hindi; at a reported 40 °C it was still refused, at 38 °C it worked again and the "cooled down" notification appeared. The real reading (25.0 °C) was restored |
+| Heat protection, last resort | Passed (added after the complete run; this part of the script was run on its own): work that ignored every request to stop was running when the reported temperature went over the limit. Android's log shows the app's process ending 13.5 s later, and the notification "Deepranjan AI was closed: the phone is too hot" was there afterwards |
 | Memory released after use | Ran: 376 MB with the stand-in model loaded, 153 MB after release |
 | Device suite (encryption, encrypted database, native libraries, alarms, isolation, backup, app start, models in app) | Passed, 9 of 9 |
 | Cold start, three times | Measured (38 s under software emulation; meaningless as a speed) |
@@ -228,7 +233,9 @@ kill, crash scan, report) against the same device and the same report; that is t
 with exit code 0. An earlier complete run, before the phone-action checks existed, had gone from
 the first line to the last without stopping. After the notification parser was changed one last
 time, the call and message checks were run once more with the final build
-(both passed).
+(both passed). The two heat-protection checks were added on 30 December and run on their own with
+the build that contains them; the complete script has not been run from start to finish since
+they were added.
 
 What these runs found and what was done about it:
 
@@ -256,7 +263,8 @@ These could not be checked without the phone. They are the things to look at fir
 | The app's own arm64 libraries inside Android | The same sources compute correctly as ARM code under emulation (above), and the APK's arm64 libraries are packaged with all their dependencies, aligned for 16 KB pages and export every entry point (checked statically). But the APK itself has only ever been installed as x86-64; its arm64 build has never run. | `scripts/acceptance.sh` |
 | Speed of the language model on the Dimensity 7350 Pro | Decides whether replies take seconds or minutes | `scripts/acceptance.sh` measures and tunes it; or Settings > AI > Tune for this phone |
 | Memory on 8 GB | The model may be reloaded often, or the app killed, if RAM is short | Use the app for a while; `adb shell dumpsys meminfo com.deepranjan.ai` |
-| Heat and battery during long transcription | A one-hour meeting is a long, CPU-heavy job | Record a long meeting while charging |
+| Heat and battery during long transcription | A one-hour meeting is a long, CPU-heavy job. Heat protection will pause it at the limit and continue later, but how often that happens on this phone is unknown | Record a long meeting while charging; the meeting's status line says when it was paused for heat |
+| Heat protection with real heat | Every test changes the temperature Android *reports*; nothing was ever actually hot. Unknown on the phone: what the battery reads while the model works, how far it lags behind the processor, and so whether 42 °C is the right default for it. The stop itself (5.1 s on the emulator) depends on the native code noticing the stop flag, which is the same code on the phone but has not run there | `phone.sh test` repeats both checks on the phone. Then watch Settings > Heat protection during a long answer and adjust the limit |
 | Microphone capture, end-of-speech detection | The recording service and the listener ran on the emulator, whose microphone delivers silence. Never ran with real sound | The acceptance run records five seconds; then just speak to it |
 | Speech accuracy with a real voice in a real room | Measured only on read speech and synthetic voices | Use it; see TROUBLESHOOTING.md |
 | The phone's own offline Hindi voice, and the bundled voice through the phone's speaker | Voice selection logic is untested on a device | Settings > Voice > Test voice |

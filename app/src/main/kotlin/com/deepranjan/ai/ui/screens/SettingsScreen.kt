@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
+import com.deepranjan.ai.core.device.HeatPolicy
 import com.deepranjan.ai.data.MemoryMode
 import com.deepranjan.ai.data.TtsEngineChoice
 import com.deepranjan.ai.ui.AppViewModel
@@ -55,6 +57,7 @@ import com.deepranjan.ai.ui.SectionCard
 import com.deepranjan.ai.ui.StatusLine
 import com.deepranjan.ai.ui.TimeField
 import com.deepranjan.ai.ui.theme.Accent
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import kotlin.system.exitProcess
 
@@ -146,6 +149,17 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 OutlinedButton(onClick = { vm.runBenchmark() }) { Text("Measure speed") }
             }
             benchmark?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
+        }
+
+        SectionCard("Heat protection") {
+            val heat by produceState(vm.heatNow(), s.heatLimitC) { while (true) { value = vm.heatNow(); delay(5_000) } }
+            Picker("Stop the AI at", if (s.heatLimitC == HeatPolicy.OFF) "Off" else "${s.heatLimitC} °C", HeatPolicy.CHOICES,
+                { if (it == HeatPolicy.OFF) "Off (only Android's own heat warning)" else "$it °C" }) { n -> vm.updateSettings { it.copy(heatLimitC = n) } }
+            Muted(heat)
+            Muted("This is the battery temperature, the one every phone reports. When it reaches the limit, whatever the AI is doing is stopped at once and the models are " +
+                "unloaded, and you get a notification. The AI works again when the battery is ${HeatPolicy.COOL_DOWN_C} °C below the limit. If the work does not stop within " +
+                "ten seconds the app closes itself; reminders and briefings still arrive. A meeting being recorded is never cut off: its report is prepared after the phone has cooled. " +
+                "Whatever is chosen here, the AI also stops when Android itself reports severe heat.")
         }
 
         SectionCard("Phone actions") {

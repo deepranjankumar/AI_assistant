@@ -210,7 +210,43 @@ seven-day summary of completed tasks.
 - **Voice**: whether replies, briefings and reminders are spoken; which Hindi voice; which language
   you speak.
 - **AI**: install, replace or remove models; threads; memory use; measure speed.
+- **Heat protection**: the battery temperature at which the AI is stopped (see below).
 - **Reliability**: what Android needs to allow for briefings and reminders to arrive on time.
 - **Privacy**: offline lock, network isolation test, whether meeting audio is kept.
 - **Backup**: one encrypted file protected by a password you choose. Restore replaces current data.
 - **Delete my data**: removes everything from the phone.
+
+## Heat protection
+
+Running an AI model is the heaviest thing this app does, and it warms the phone. In **Settings >
+Heat protection** you choose a temperature; the default is 42 °C. The card shows the current
+reading.
+
+When the battery reaches that temperature:
+
+1. Whatever the AI is doing (an answer, a transcription, a meeting report, tuning) is stopped at
+   once. Checks happen every three seconds while the AI works.
+2. The models are unloaded from memory, and "Hey Deep" listening is stopped if it was on (it
+   starts again the next time you open the app after the phone has cooled).
+3. You get a notification that says what was measured. If you were talking to the assistant, it
+   tells you in Hindi that the phone is too hot.
+4. Nothing new is started until the battery is 3 °C below the limit (39 °C for a limit of 42 °C).
+   A second notification tells you when that has happened.
+5. If the AI work has not stopped ten seconds after it was told to, the app closes its own process.
+   That stops it for certain. Reminders and briefings are system alarms and still arrive.
+
+What is not stopped: reminders, briefings, your tasks and plans (none of them need the model), and
+a meeting that is being recorded. Recording is light work; the recording goes on, and its report is
+prepared after the phone has cooled.
+
+Things to know:
+
+- The temperature is the **battery's**. It is the one temperature Android lets every app read. The
+  processor is hotter than the battery while it works and the battery follows it slowly, so choose
+  a limit a few degrees lower than what you would accept for the phone as a whole.
+- Typical readings: 30 to 38 °C in ordinary use, around 40 °C while charging or in a hot room.
+  If the AI stops too often, raise the limit one step. Above 45 °C a battery ages faster.
+- "Off" switches off your own limit only. The AI is still stopped when Android itself reports
+  severe heat.
+- The app stops its own work. It cannot cool a phone that is hot for another reason (a game,
+  charging in the sun); it only keeps from adding to it.

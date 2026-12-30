@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.deepranjan.ai.core.automation.AutomationState
+import com.deepranjan.ai.core.device.HeatPolicy
 import com.deepranjan.ai.core.model.PlannerSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -44,6 +45,8 @@ data class AppSettings(
     val memoryMode: MemoryMode = MemoryMode.AUTO,
     /** How long an unused model stays in memory. It is released at once when the app leaves the screen. */
     val idleUnloadSeconds: Int = 300,
+    /** Battery temperature in °C at which AI work is stopped; 0 leaves only Android's own heat level in force. */
+    val heatLimitC: Int = HeatPolicy.DEFAULT_LIMIT_C,
     /** While on, the app refuses to open any network connection, including model downloads. */
     val offlineLock: Boolean = true,
     val wifiOnlyDownloads: Boolean = true,
@@ -103,6 +106,7 @@ class SettingsStore(private val context: Context) {
         val contextSize = intPreferencesKey("contextSize")
         val memoryMode = stringPreferencesKey("memoryMode")
         val idleUnload = intPreferencesKey("idleUnloadSeconds")
+        val heatLimit = intPreferencesKey("heatLimitC")
         val offlineLock = booleanPreferencesKey("offlineLock")
         val wifiOnly = booleanPreferencesKey("wifiOnlyDownloads")
         val keepRecordings = booleanPreferencesKey("keepRecordings")
@@ -152,6 +156,7 @@ class SettingsStore(private val context: Context) {
             contextSize = p[K.contextSize] ?: d.contextSize,
             memoryMode = MemoryMode.entries.firstOrNull { it.name == p[K.memoryMode] } ?: d.memoryMode,
             idleUnloadSeconds = p[K.idleUnload] ?: d.idleUnloadSeconds,
+            heatLimitC = p[K.heatLimit] ?: d.heatLimitC,
             offlineLock = p[K.offlineLock] ?: d.offlineLock,
             wifiOnlyDownloads = p[K.wifiOnly] ?: d.wifiOnlyDownloads,
             keepRecordings = p[K.keepRecordings] ?: d.keepRecordings,
@@ -195,6 +200,7 @@ class SettingsStore(private val context: Context) {
             p[K.contextSize] = s.contextSize
             p[K.memoryMode] = s.memoryMode.name
             p[K.idleUnload] = s.idleUnloadSeconds
+            p[K.heatLimit] = s.heatLimitC
             p[K.offlineLock] = s.offlineLock
             p[K.wifiOnly] = s.wifiOnlyDownloads
             p[K.keepRecordings] = s.keepRecordings

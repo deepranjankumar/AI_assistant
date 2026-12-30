@@ -53,6 +53,13 @@ import com.deepranjan.ai.meeting.MeetingProcessor
 import com.deepranjan.ai.meeting.MeetingRecordingService
 import com.deepranjan.ai.security.KeystoreCrypto
 import com.deepranjan.ai.security.NetworkIsolation
+import com.deepranjan.ai.core.device.DeviceTooHotException
+import com.deepranjan.ai.core.device.HeatPolicy
+import com.deepranjan.ai.core.llm.LlmMessage
+import com.deepranjan.ai.core.llm.LlmRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -701,6 +708,90 @@ class AcceptanceTest {
                 shell("cmd role remove-role-holder $role ${app.packageName}")
                 holders.split(';', '\n', ' ').map { it.trim() }.filter { it.isNotEmpty() && it != app.packageName }.forEach { shell("cmd role add-role-holder $role $it") }
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ heat protection
+
+    /**
+     * The phone is told to report a battery temperature above the limit while the language model is
+     * writing. Only the reported number changes (the same switch Android's own battery tests use);
+     * nothing is heated, and the real reading is put back at the end.
+     */
+    @Test fun q_heatStopsTheAi() = R.step("heat", "Heat protection: the AI stops at the temperature limit") {
+        val title = "Heat protection: the AI stops at the temperature limit"
+        assumeTrue("no language model is installed", runBlocking { graph.ai.llmAvailable() })
+        grant(Manifest.permission.POST_NOTIFICATIONS)
+        val nm = app.getSystemService(NotificationManager::class.java)
+        fun notice(): String? = nm.activeNotifications.firstOrNull { it.id == Notifications.ID_HEAT }?.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()
+        val before = runBlocking { graph.settings.get().heatLimitC }
+        val limit = if (before > 0) before else HeatPolicy.DEFAULT_LIMIT_C
+        val realC = graph.heat.read().batteryC
+        suspend fun report(celsius: Int): Boolean {
+            shell("dumpsys battery set temp ${celsius * 10}")
+            var w = 0
+            while (graph.heat.read().batteryC != celsius.toFloat() && w < 50) { delay(200); w++ }
+            return graph.heat.read().batteryC == celsius.toFloat()
+        }
+        suspend fun refusedForHeat(): Boolean = runCatching { graph.ai.withLlm("Acceptance") { it.countTokens("warm") } }.exceptionOrNull() is DeviceTooHotException
+        try {
+            runBlocking {
+                graph.settings.update { it.copy(heatLimitC = limit) }
+                Notifications.cancel(app, Notifications.ID_HEAT)
+                if (!report(limit - 10)) {
+                    R.record("heat", title, "info", "Skipped: this device does not let a test change the battery temperature it reports (it shows ${graph.heat.read().batteryC} °C). The limit in force is $limit °C.")
+                    return@runBlocking
+                }
+                graph.heat.isHot()                                        // a cool phone: nothing is held back
+                // 1. The model is writing a long answer when the phone reaches the limit.
+                val tokens = java.util.concurrent.atomic.AtomicInteger(0)
+                val work = async(Dispatchers.Default) {
+                    runCatching {
+                        graph.ai.withLlm("Acceptance: heat") { llm ->
+                            llm.generate(LlmRequest(listOf(LlmMessage.user("Count from one to four hundred in words, one number on each line.")), maxTokens = 700, temperature = 0.7f)) { tokens.incrementAndGet() }
+                        }
+                    }
+                }
+                var w = 0
+                while (tokens.get() < 3 && !work.isCompleted && w < (if (phone) 120 else 1800)) { delay(500); w++ }
+                assertTrue("the language model did not start writing (${tokens.get()} tokens)", tokens.get() >= 3 && !work.isCompleted)
+                val hotAt = System.currentTimeMillis()
+                assertTrue("the reported temperature did not change", report(limit + 1))
+                val outcome = withTimeoutOrNull(if (phone) 30_000L else 240_000L) { work.await() }
+                val stopMs = System.currentTimeMillis() - hotAt
+                val written = tokens.get()
+                val cut = outcome?.exceptionOrNull()
+                val stoppedForHeat = cut is DeviceTooHotException
+                delay(500)
+                val unloaded = graph.ai.status.value.llmLoaded == null
+                val told = notice()
+                // 2. Still hot: nothing new starts, and the assistant says why.
+                val refused = refusedForHeat()
+                val reply = graph.assistant.handle("What should I do first today, and why?", viaVoice = false)
+                val assistantSays = reply.text.contains("too hot") && devanagari.containsMatchIn(reply.speechHi)
+                // 3. Two degrees cooler is not enough; four degrees cooler, it works again and says so.
+                report(limit - 2)
+                val stillRefused = refusedForHeat()
+                report(limit - 4)
+                val worksAgain = runCatching { graph.ai.withLlm("Acceptance") { it.countTokens("cool") } }.isSuccess
+                w = 0
+                while (notice() != "The phone has cooled down" && w < 45) { delay(1000); w++ }
+                val toldCooled = notice() == "The phone has cooled down"
+
+                val ok = stoppedForHeat && unloaded && told == "AI stopped: the phone is too hot" && refused && assistantSays && stillRefused && worksAgain && toldCooled
+                val fast = stopMs <= 6_000
+                R.record("heat", title, when { !ok -> "fail"; !phone -> "info"; fast -> "pass"; else -> "slow" },
+                    "Limit $limit °C (real battery temperature before the test: ${realC ?: "not reported"} °C). While the model was writing (${written} tokens so far) the reported temperature was raised to ${limit + 1} °C: " +
+                        (if (stoppedForHeat) "the work stopped after $stopMs ms" else if (outcome == null) "the work did NOT stop" else "the work ended, but not as a heat stop (${cut?.javaClass?.simpleName ?: "it finished normally"})") +
+                        "; model unloaded: $unloaded; notification: ${told ?: "none"}. Still hot: new work refused: $refused, the assistant explains it in English and Hindi: $assistantSays. " +
+                        "At ${limit - 2} °C still refused: $stillRefused; at ${limit - 4} °C works again: $worksAgain; \"cooled down\" notification: $toldCooled.",
+                    mapOf("limit_c" to limit, "stop_ms" to stopMs, "stopped" to stoppedForHeat, "unloaded" to unloaded, "refused_while_hot" to refused, "works_again" to worksAgain, "tokens_before_stop" to written))
+                assertTrue("heat protection did not behave as it should (see the report line)", ok)
+            }
+        } finally {
+            shell("dumpsys battery reset")
+            runBlocking { graph.settings.update { it.copy(heatLimitC = before) }; graph.ai.cancelGeneration(); delay(300); graph.heat.isHot() }
+            Notifications.cancel(app, Notifications.ID_HEAT)
         }
     }
 }

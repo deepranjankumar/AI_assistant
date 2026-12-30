@@ -137,6 +137,9 @@ try {
     & adb shell am force-stop $AppId 2>$null | Out-Null
     Step "On the device: every feature, through the app's own code (takes a while; the model is measured at several settings)"
     if (-not (Instrument "AcceptanceTest")) { $script:Failed = $true }
+    # The heat check makes the phone report a made-up battery temperature. It puts the real one back itself;
+    # this is for the case where the test was interrupted before it could.
+    & adb shell dumpsys battery reset 2>$null | Out-Null
 
     Step "On the device: encryption, database, native libraries, alarms, backup"
     $suiteTitle = "Encryption, encrypted database, native libraries, system alarms, backup, app start"
@@ -190,6 +193,30 @@ try {
     Start-Sleep -Seconds 130
     if (-not (Instrument "RecoverySteps#verify" @{ label = "kill" })) { $script:Failed = $true }
     if (-not $killed) { Note "kill-note" "Process kill" "info" "The app's process could not be killed from outside on this device, so the check above only shows that the reminder was delivered with the app in the background." }
+
+    Step "Heat protection: AI work that will not stop makes the app close itself (about half a minute)"
+    # The test starts work that ignores every request to stop and makes the phone report a temperature above
+    # the limit. The app must then end its own process, which the test runner reports as a crashed process.
+    $hk = (& adb shell am instrument -w -r -e profile $Profile_ -e class "$AppId.RecoverySteps#heatStuck" $Runner 2>&1 | Out-String)
+    $hk | Add-Content $Log
+    & adb shell dumpsys battery reset 2>$null | Out-Null
+    $hkTold = ((& adb shell dumpsys notification --noredact 2>$null | Out-String) -match "Deepranjan AI was closed")
+    $hkTitle = "Heat protection, last resort: the app closes itself if AI work will not stop"
+    if ($hk -match "Process crashed") {
+        if ($hkTold) {
+            Write-Host "the app closed itself and left a notification saying why"
+            Note "heat-kill" $hkTitle "pass" "Work that ignored every request to stop was running when the reported temperature went over the limit. The app ended its own process and left a notification saying why."
+        } else {
+            Write-Host "the app closed itself, but no notification was found"
+            Note "heat-kill" $hkTitle "fail" "The app ended its own process but no notification explaining it was found."; $script:Failed = $true
+        }
+    } elseif ($hk -match "(?m)^OK \(") {
+        Write-Host "skipped (the heat limit is off, or this device does not let a test change the reported temperature)"
+        Note "heat-kill" $hkTitle "info" "Skipped: the heat limit is switched off, or this device does not let a test change the battery temperature it reports."
+    } else {
+        Write-Host "FAILED: the app did not close itself"
+        Note "heat-kill" $hkTitle "fail" "Work that ignored every request to stop kept running on a phone reporting a temperature over the limit, and the app did not close itself."; $script:Failed = $true
+    }
 
     if ($WithReboot) {
         Step "Recovery: restart of the phone (about 6 minutes)"

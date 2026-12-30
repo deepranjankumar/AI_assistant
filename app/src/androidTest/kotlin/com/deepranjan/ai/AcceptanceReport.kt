@@ -57,7 +57,7 @@ object AcceptanceReport {
         }
     }
 
-    private val order = listOf("device", "cpu", "models", "tune", "assistant", "speech", "meeting", "microphone", "voice", "alarms", "screens", "isolation", "assistant-button", "calls", "messages", "wake",
+    private val order = listOf("device", "cpu", "models", "tune", "assistant", "speech", "meeting", "microphone", "voice", "alarms", "screens", "isolation", "assistant-button", "calls", "messages", "wake", "heat", "heat-kill",
         "memory", "coldstart", "doze", "kill", "kill-note", "reboot", "crashes", "device-suite")
 
     private val advice = mapOf(
@@ -75,6 +75,8 @@ object AcceptanceReport {
         "calls" to "Settings > Phone actions: switch on \"Allow phone actions\" and allow Contacts and Phone. If a name is not found, add it under \"What you call people\".",
         "messages" to "Settings > Phone actions: open notification access and switch Deepranjan AI on. If drafting is slow, see the advice for the language model.",
         "wake" to "Hands-free listening is optional. If checks are slow or battery use is high, switch \"Hey Deep\" off and use the assistant button instead.",
+        "heat" to "Settings > Heat protection: check the limit. If the AI stops too often in normal use, raise the limit a step; if the phone gets uncomfortably hot before it stops, lower it.",
+        "heat-kill" to "The app should end its own process when AI work does not stop on a hot phone, and it did not. Until this is fixed, close the app by hand from the recent-apps screen if the phone gets hot while it is working, and report it.",
         "voice" to "Install the built-in Hindi voice in Settings > AI models, or add an offline Hindi voice in the phone's text-to-speech settings.",
         "models" to "Run scripts/install-models with --push and then Settings > AI models > Install copied files.",
         "crashes" to "Send the lines listed to whoever maintains the app; they show where it stopped."

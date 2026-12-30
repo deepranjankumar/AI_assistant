@@ -23,6 +23,7 @@ object Notifications {
     const val CH_RECORDING = "recording"
     const val CH_WORK = "work"
     const val CH_LISTENING = "listening"
+    const val CH_HEAT = "heat"
 
     const val ID_BRIEFING = 1001
     const val ID_REVIEW = 1002
@@ -33,6 +34,7 @@ object Notifications {
     const val ID_EMAIL_READY = 1007
     const val ID_LISTENING = 1008
     const val ID_LISTENING_OFF = 1009
+    const val ID_HEAT = 1010
     const val ID_MEETING_READY = 1100
     const val ID_REMINDER_BASE = 2000
 
@@ -45,6 +47,7 @@ object Notifications {
         ch(CH_REVIEW, "Evening review", NotificationManager.IMPORTANCE_DEFAULT, "The daily review prompt")
         ch(CH_RECORDING, "Meeting recording", NotificationManager.IMPORTANCE_LOW, "Shown for as long as a meeting is being recorded")
         ch(CH_WORK, "Background work", NotificationManager.IMPORTANCE_LOW, "Model downloads and meeting processing")
+        ch(CH_HEAT, "Heat protection", NotificationManager.IMPORTANCE_DEFAULT, "Tells you when the AI was stopped because the phone became too hot")
         ch(CH_LISTENING, "Listening for \"Hey Deep\"", NotificationManager.IMPORTANCE_LOW, "Shown for as long as the microphone is listening for the wake words")
     }
 
