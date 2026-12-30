@@ -15,6 +15,8 @@ import android.service.voice.VoiceInteractionService
  */
 object AssistBridge {
     @Volatile internal var service: VoiceInteractionService? = null
+    /** Whether Android has started the assistant service, which it does for the phone's chosen assistant app. */
+    val connected: Boolean get() = service != null
     private var request: String? = null
     private var since = 0L
 

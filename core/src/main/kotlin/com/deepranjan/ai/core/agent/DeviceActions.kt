@@ -19,6 +19,8 @@ sealed interface DeviceCommand {
     data object ReadLastMessage : DeviceCommand
     /** "Mail Verma ji that the quotation will come on Friday". */
     data class Email(val who: String, val about: String) : DeviceCommand
+    /** "Message papa that I will be late", "पापा को मैसेज करो कि...": a new message, in the user's own words. [text] is empty when only the person was named. */
+    data class Message(val who: String, val text: String, val sms: Boolean = false) : DeviceCommand
 }
 
 /** Rough Devanagari to Latin, good enough to compare spoken Hindi with names and keywords typed in Latin. */
@@ -176,9 +178,12 @@ object DeviceCommandParser {
 
     private fun toks(text: String): List<Tok> = text.split(Regex("\\s+")).mapNotNull { o ->
         val l = Translit.toLatin(o).lowercase().replace(Regex("[^a-z0-9@'-]"), "").trim('\'', '-')
-        if (l.isEmpty()) null else Tok(o.trim(',', '.', '!', '?', '।', '"', ':', ';'), l)
+        if (l.isEmpty()) null else Tok(o.trim(',', '.', '!', '?', '।', '"', ':', ';'), if (whatsApp.matches(l)) "whatsapp" else l)
     }
     private fun List<Tok>.text() = joinToString(" ") { it.orig }.trim()
+
+    /** Every way the speech model spells it: "व्हाट्सऐप", "वॉट्सएप", "व्हाट्स अप". */
+    private val whatsApp = Regex("[vw]h?[ao]+t+a?s+[aei]+p+")
 
     // "kaur" and "kaul" are how the speech model sometimes writes "call" in Hindi ("कौर", "कौल").
     private val callWords = setOf("call", "kol", "coll", "kaul", "kaur", "phone", "phon", "fon", "fone", "dial", "ring")
@@ -205,7 +210,7 @@ object DeviceCommandParser {
         val text = WakePhrase.strip(raw).second
         val w = toks(text)
         if (w.isEmpty()) return null
-        return message(w) ?: reply(w) ?: email(w) ?: call(w, text)
+        return message(w) ?: reply(w) ?: email(w) ?: newMessage(w) ?: call(w, text)
     }
 
     private fun name(words: List<Tok>): String = words.dropWhile { it.l in fillers }.dropLastWhile { it.l in fillers }.text()
@@ -258,10 +263,50 @@ object DeviceCommandParser {
         if (w.none { it.l in messageWords }) return null
         if (w.any { it.l in replyWords || it.l in mailWords || it.l in remindWords }) return null
         if (w.any { it.l in analyseWords }) return DeviceCommand.AnalyzeLastMessage
-        // "Send a message to ..." is not an action here; only what has arrived can be read or answered.
+        // "Send a message to ..." is a new message; see newMessage.
         if (w.any { it.l in setOf("send", "bhejo", "bhej", "likho", "write") }) return null
         val read = w.any { it.l in readVerbs } || w.any { it.l in lastWords } || w.first().l in whoWords
         return if (read && w.size <= 9) DeviceCommand.ReadLastMessage else null
+    }
+
+    private val smsWords = setOf("sms", "text", "tekst", "esemes", "esaemaes", "esaemes", "esemaes")
+    private val order = sendWords + setOf("kariye", "karie", "bhejiye", "bhejie", "bhejdo", "likhie", "likhiye", "dena", "drop")
+    /** "WhatsApp kholo", "message aaya kya", "whatsapp par ...": about the app or what has arrived, not a message to somebody. */
+    private val aboutApp = questions + readVerbs + lastWords.minus("new") + whoWords + setOf("open", "kholo", "khol", "kholie", "band", "close", "delete", "group", "par", "pe", "sab", "all", "ka", "ke", "notification", "wala", "vala")
+
+    private fun newMessage(w: List<Tok>): DeviceCommand? {
+        val idx = w.indexOfFirst { it.l in messageWords || it.l in smsWords }
+        if (idx < 0 || idx > 7) return null
+        val before = w.take(idx); val after = w.drop(idx + 1)
+        if (w.any { it.l in remindWords } || before.any { it.l in planning || it.l in notNames || it.l in aboutApp || it.l in thatWords }) return null
+        val sms = w[idx].l in smsWords
+        val small = fillers + polite + setOf("ek", "one", "new", "naya")
+        val who: List<Tok>; val rest: List<Tok>
+        val ko = before.indexOfLast { it.l == "ko" }
+        if (ko > 0) {
+            // "papa ko message karo ki main late aaunga"
+            who = before.take(ko)
+            if (after.firstOrNull()?.l !in order + thatWords) return null
+            val verbs = after.takeWhile { it.l in order }
+            rest = after.drop(verbs.size)
+            // "papa ko message karna hai / karo to batana": nothing but an order, or an order and what to say.
+            if (rest.isNotEmpty() && (rest[0].l in planning || rest[0].l in aboutApp)) return null
+        } else if (before.any { it.l in order } && before.any { it.l !in order && it.l !in small }) {
+            // "send papa a message that I will be late"
+            who = before.filter { it.l !in order && it.l !in small }; rest = after
+        } else {
+            // "send a message to papa that ...", "whatsapp papa I am on the way"
+            if (before.any { it.l !in order && it.l !in small }) return null
+            val named = after.dropWhile { it.l in small || it.l in messageWords }
+            val cut = named.indexOfFirst { it.l in thatWords }
+            val end = if (cut >= 0) cut else if (named.size <= 2) named.size else if (named[1].l in setOf("ji", "sir", "bhai", "uncle", "aunty")) 2 else 1
+            who = named.take(end); rest = named.drop(end)
+        }
+        if (who.isEmpty() || who.size > 4 || who.any { it.l in order || it.l in notNames || it.l in aboutApp || it.l in planning || it.l in pronouns }) return null
+        val n = name(who)
+        // "... about the payment" names a subject, not the words to send: they are asked for.
+        if (n.isNotBlank() && rest.firstOrNull()?.l in setOf("about", "regarding", "with")) return DeviceCommand.Message(n, "", sms)
+        return if (n.isBlank()) null else DeviceCommand.Message(n, rest.dropWhile { it.l in thatWords }.text(), sms)
     }
 
     private fun email(w: List<Tok>): DeviceCommand? {

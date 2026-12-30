@@ -5,8 +5,9 @@ import java.time.LocalDateTime
 
 /**
  * Spoken requests that can be understood for certain without the language model, so that they are
- * answered at once: a reminder with its time, and a plain question. On a phone the model needs
- * several seconds only to classify a sentence.
+ * answered at once: a reminder with its time, a plain question, and work that is dictated in the usual
+ * words ("कल बैंक जाना है", "Sharma ji se kal 5 baje milna hai", "याद रखना कि ..."). On a phone the
+ * model needs several seconds only to classify a sentence.
  *
  * It answers only when the wording leaves no doubt. Anything else returns null and goes to the
  * model as before, because a slow right answer is better than a quick wrong one.
@@ -26,7 +27,8 @@ object FastPath {
         "रख", "रखो", "रखना", "rakh", "rakho", "rakhna", "जोड़\\S*", "jod\\S*", "लगा\\S*", "laga\\S*", "डाल\\S*", "daal\\S*",
         "दो", "देना", "दीजिए", "do", "dena", "कर दिया", "कर लिया", "हो गया", "हो गई", "kar diya", "kar liya", "ho gaya", "ho gayi", "याद", "yaad")
 
-    fun parse(said: String, now: LocalDateTime): ParsedIntent? {
+    /** @param dictation also understand dictated tasks, meetings and facts; they keep the user's own words as their title. */
+    fun parse(said: String, now: LocalDateTime, dictation: Boolean = true): ParsedIntent? {
         val text = said.trim()
         if (text.isEmpty() || text.split(Regex("\\s+")).size > MAX_WORDS) return null
         if (remind.containsMatchIn(text)) return reminder(text, now)
@@ -35,7 +37,39 @@ object FastPath {
         if (question.containsMatchIn(text) && !notAPlainQuestion.containsMatchIn(checked)) {
             return RuleIntentParser.parse(text, now).takeIf { it.type == IntentType.QUERY }
         }
-        return null
+        return if (dictation && !question.containsMatchIn(text)) dictated(text, now) else null
+    }
+
+    /** "…करना है", "…bhejna hai": the form Hindi uses for something that has to be done. */
+    private val obligation = Regex("(ना|नी|ने|na|ni|ne)\\s+(है|हैं|hai|hain)\\s*[.।!]*$", RegexOption.IGNORE_CASE)
+    private val haveTo = words("i have to", "i need to", "i must", "we have to", "we need to")
+    private val arrange = words("meeting rakh (do|dena|dijiye)", "मीटिंग रख (दो|देना|दीजिए)", "meeting fix kar\\S*", "मीटिंग फिक्स कर\\S*", "schedule a meeting", "set up a meeting")
+    private val memoryLead = Regex("^(please\\s+|कृपया\\s+)?(याद रख(ना|ो|िए|िये|ें)?|yaad rakh(na|o|iye)?|remember that|remember|note kar (lo|lena|lijiye)|नोट कर (लो|लेना|लीजिए)|लिख लो|likh lo)(\\s+(कि|ki|that))?[\\s,:]+", RegexOption.IGNORE_CASE)
+    /** Doubt, a condition, a reason, a choice, a "not", advice wanted, or the past: the model reads those. */
+    private val unsure = words("शायद", "shayad", "maybe", "perhaps", "लगता", "lagta", "अगर", "agar", "if", "क्योंकि", "kyunki", "kyonki", "because", "या", "ya", "or", "नहीं", "nahi", "nahin", "not",
+        "चाहिए", "chahiye", "should", "सोच\\S*", "soch\\S*", "था", "थी", "थे", "हो गया", "हो गई", "कर दिया", "कर लिया", "ho gaya", "ho gayi", "kar diya", "kar liya", "done", "finished")
+    private val someone = Regex("([\\p{L}\\p{M}.]+(?:\\s+(?:जी|ji|sir|साहब|sahab|traders|ट्रेडर्स|enterprises))?)\\s+(?:से|se|के साथ|ke saath|ke sath)\\s+(?:\\S+\\s+){0,4}?(?:मिलना|मिलने|milna|milne|meeting|मीटिंग|मुलाकात|mulakat|बैठक)", RegexOption.IGNORE_CASE)
+    private val notSomeone = setOf("मुझे", "mujhe", "कल", "आज", "परसों", "kal", "aaj", "parso", "उन", "उस", "इन", "इस", "un", "us", "in", "is", "सुबह", "शाम", "subah", "shaam", "sham", "बजे", "baje")
+
+    /** "आज मौसम सुहाना है": words that end like a verb in "-ना है" and are none. */
+    private val notToDo = Regex("(सुहाना|पुराना|दीवाना|जमाना|ज़माना|कोना|महीना|पसीना|नमूना|खजाना|ख़ज़ाना|ठिकाना|अपना|कितना|इतना|उतना|जितना|दुगना|दोगुना|तिगुना|गुना|मना|घना|चना|गन्ना|थाना|दाना|नाना|ताना|बेगाना|बहाना|" +
+        "purana|suhana|apna|kitna|itna|utna|jitna|mahina|zamana|bahana|khazana|namoona|thikana|mana|dugna|deewana)\\s+(है|हैं|hai|hain)\\s*[.।!]*$", RegexOption.IGNORE_CASE)
+
+    private fun dictated(text: String, now: LocalDateTime): ParsedIntent? {
+        if (unsure.containsMatchIn(text) || undo.containsMatchIn(text) || notToDo.containsMatchIn(text)) return null
+        val i = RuleIntentParser.parse(text, now)
+        fun own(): ParsedIntent? = withoutTime(i.title).takeIf { TextMatch.tokens(it).isNotEmpty() }?.let { i.copy(title = it.replaceFirstChar { c -> c.uppercase() }) }
+        return when (i.type) {
+            IntentType.ADD_MEMORY -> memoryLead.find(text)?.let { m ->
+                val fact = text.substring(m.range.last + 1).trim().trimEnd('.', '।')
+                if (TextMatch.tokens(fact).size >= 3) i.copy(title = fact.replaceFirstChar { it.uppercase() }) else null
+            }
+            IntentType.ADD_TASK -> if (obligation.containsMatchIn(text) || haveTo.containsMatchIn(text)) own() else null
+            // A meeting needs its day or hour; without one the model may still find it in the wording.
+            IntentType.ADD_MEETING -> if ((obligation.containsMatchIn(text) || arrange.containsMatchIn(text)) && (i.date != null || i.time != null))
+                own()?.copy(person = someone.find(text)?.groupValues?.get(1)?.takeIf { p -> p.split(' ').none { it.lowercase() in notSomeone } }.orEmpty()) else null
+            else -> null
+        }
     }
 
     private fun reminder(text: String, now: LocalDateTime): ParsedIntent? {

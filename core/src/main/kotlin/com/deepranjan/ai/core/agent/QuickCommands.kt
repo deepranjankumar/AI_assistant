@@ -22,6 +22,16 @@ sealed interface QuickCommand {
     data class Navigate(val place: String) : QuickCommand
     data class WebSearch(val query: String) : QuickCommand
     data class SmallTalk(val kind: Kind) : QuickCommand { enum class Kind { HELLO, THANKS, WHO, BYE } }
+    /** "Play Kesariya", "अरिजीत के गाने बजाओ", "YouTube पर भजन चलाओ": a music app plays it. [app] is empty for the phone's usual one. */
+    data class Play(val query: String, val app: String = "") : QuickCommand
+    /** "Book a Rapido", "कैब बुलाओ": the ride app is opened; the ride is confirmed there. [service] is empty for whichever is installed. */
+    data class Ride(val service: String) : QuickCommand
+    /** "आज की खबरें": the phone's news app or the browser shows them. */
+    data object News : QuickCommand
+    /** "Wi-Fi चालू करो": Android lets only the user switch these, so the right switch is put on screen. */
+    data class Panel(val which: Which) : QuickCommand { enum class Which { WIFI, BLUETOOTH, HOTSPOT, INTERNET, LOCATION } }
+    /** "फोटो खींचो", "वीडियो रिकॉर्ड करो": the camera is opened ready. */
+    data class Photo(val video: Boolean) : QuickCommand
 }
 
 object QuickCommandParser {
@@ -33,25 +43,46 @@ object QuickCommandParser {
         if (l.isEmpty()) null else Tok(o.trim(',', '.', '!', '?', '।', '"', ':', ';'), l)
     }
     private fun List<Tok>.text() = joinToString(" ") { it.orig }.trim()
+
+    /**
+     * The Hindi speech model writes English loanwords by ear, and not always the same way. These are
+     * spellings it was seen to produce for the test recordings: "अलार्म" as "अलार में", "लार में" or "आलाम",
+     * "टॉर्च" as "टॉर", "तौर" or "टॉच".
+     */
+    private fun asHeard(w: List<Tok>): List<Tok> {
+        val out = ArrayList<Tok>()
+        var i = 0
+        while (i < w.size) {
+            val next = w.getOrNull(i + 1)?.l
+            if (w[i].l in setOf("alar", "lar", "kalar", "aalar", "elar", "alaar") && next in setOf("men", "me", "mein", "main", "m")) { out += Tok("अलार्म", "alarm"); i += 2 }
+            else { out += w[i]; i++ }
+        }
+        return out
+    }
+    /** Said for a torch only next to a word that lights or puts out; alone they are ordinary words ("तौर", "तोड़"). */
+    private val torchByEar = setOf("tor", "taur", "toch", "tauch", "torc", "tar", "torth", "tot", "toth", "tort", "taut", "tauth", "torch", "tarch")
+    private val light = setOf("jala", "jalao", "jalado", "jalaiye", "jalana")
+    private val putOut = setOf("bujha", "bujhao", "bujhado", "bujhaiye", "bujhana")
+
     private fun List<Tok>.has(words: Set<String>) = any { it.l in words }
 
     private val on = setOf("on", "chalu", "chaalu", "jala", "jalao", "jalado", "jalaiye", "an", "aun", "start")
     private val off = setOf("off", "band", "of", "auf", "bujha", "bujhao", "bujhado", "stop")
     private val torch = setOf("torch", "tarch", "torcha", "flashlight", "flash", "tauch", "taurch", "toarch", "phlaishlait", "flaishlait", "flaish")
-    private val alarm = setOf("alarm", "alaram", "alarama", "elarm", "alarma")
+    private val alarm = setOf("alarm", "alaram", "alarama", "elarm", "alarma", "alam", "aalam", "alaam")
     private val timer = setOf("timer", "taimar", "taimer", "taimara")
     private val volume = setOf("volume", "volyum", "volyuma", "valyum", "valyuma", "awaz", "avaz", "aavaz", "avaj", "awaaz", "aawaz", "sound")
-    private val open = setOf("open", "kholo", "khol", "kholie", "kholiye", "kholna", "opan", "launch")
+    private val open = setOf("open", "kholo", "khol", "kholie", "kholiye", "kholna", "opan", "launch", "khola", "kholu")
     private val polite = setOf("please", "pliz", "plij", "zara", "jara", "can", "you", "could", "do", "dijiye", "dijie", "karo", "kar", "app", "aip", "ep", "aipa", "aiplikeshan", "application", "the", "my", "mera", "meri", "mere", "ko", "abhi", "now", "up", "deep", "a", "an")
     private val later = setOf("remind", "reminder", "yaad", "yad", "kyon", "why", "how", "kaise", "tha", "thi", "nahi", "nahin", "mat", "dont", "hai", "hain", "chahie", "chahiye", "should", "tomorrow", "kal", "task", "meeting", "miting")
     private val songs = setOf("song", "music", "gana", "gaana", "gane", "gaane", "myujik", "myuzik", "songs", "song", "sang")
 
     fun parse(raw: String, now: LocalDateTime): QuickCommand? {
         val text = WakePhrase.strip(raw).second
-        val w = toks(text)
+        val w = asHeard(toks(text))
         if (w.isEmpty() || w.size > 14) return null
         val s = " " + w.joinToString(" ") { it.l } + " "
-        return smallTalk(w, s) ?: info(w, s) ?: clock(w, text, now) ?: controls(w, s) ?: goTo(w, text)
+        return smallTalk(w, s) ?: info(w, s) ?: clock(w, text, now) ?: controls(w, s) ?: handOff(w) ?: goTo(w, text)
     }
 
     // ------------------------------------------------------------------ small talk, time, date, battery
@@ -60,7 +91,7 @@ object QuickCommandParser {
         fun only(vararg x: String) = x.any { s == " $it " || s == " $it deep " || s == " $it ji " }
         return when {
             only("hello", "hi", "hey", "helo", "namaste", "namste", "namskar", "namaskar", "good morning", "good evening", "gud morning", "suprabhat", "pranam") -> QuickCommand.SmallTalk(QuickCommand.SmallTalk.Kind.HELLO)
-            only("thank you", "thanks", "thank you so much", "thank you very much", "dhanyavad", "dhanyvad", "shukriya", "thaink yu", "thainkyu", "thenk yu", "bahut dhanyavad", "bahut shukriya") -> QuickCommand.SmallTalk(QuickCommand.SmallTalk.Kind.THANKS)
+            only("thank you", "thanks", "thank you so much", "thank you very much", "dhanyavad", "dhanyvad", "dhaniyavad", "dhanyawad", "dhaniyawad", "shukriya", "thaink yu", "thainkyu", "thenk yu", "bahut dhanyavad", "bahut shukriya") -> QuickCommand.SmallTalk(QuickCommand.SmallTalk.Kind.THANKS)
             w.size <= 5 && Regex(" (who are you|tum kaun ho|ap kaun hain|aap kaun hain|aap kaun ho|ap kaun ho|tumhara nam kya hai|apka nam kya hai|aapka naam kya hai|what is your name|whats your name) ").containsMatchIn(s) -> QuickCommand.SmallTalk(QuickCommand.SmallTalk.Kind.WHO)
             only("bye", "goodbye", "good night", "bas", "bas itna hi", "kuch nahi", "kuchh nahin", "kuchh nahi", "nothing", "never mind", "rahne do", "rehne do", "bay", "gud nait", "alvida", "stop", "ruko", "chup", "cancel", "kainsal") -> QuickCommand.SmallTalk(QuickCommand.SmallTalk.Kind.BYE)
             else -> null
@@ -69,7 +100,7 @@ object QuickCommandParser {
 
     private fun info(w: List<Tok>, s: String): QuickCommand? {
         if (w.size > 8) return null
-        if (Regex(" (what time is it( now)?|whats the time|what is the time|time kya (hai|hua|ho raha)|taim kya (hai|hua|ho)|samay kya (hai|hua|ho)|kya (time|taim|samay) (hai|hua|ho)|kitne baje( hain| hai| hue| gaye)*|kitna baja( hai)?|kitna (time|taim|samay) hua|time batao|taim batao|samay batao|tell me the time) ").containsMatchIn(s)
+        if (Regex(" (what time is it( now)?|whats the time|what is the time|time kya (hai|hua|ho raha)|taim kya (hai|hua|ho)|samay kya (hai|hua|ho)|kya (time|taim|samay) (hai|hua|ho)|kitne baje( hain| hai| hue| gaye)*|abhi kitne bache( hain| hai)?|kitna baja( hai)?|kitna (time|taim|samay) hua|time batao|taim batao|samay batao|tell me the time) ").containsMatchIn(s)
             && !w.has(setOf("meeting", "miting", "milna", "jana", "ko", "ka", "ki", "se", "alarm", "alaram", "remind", "yaad", "train", "flight"))) return QuickCommand.TellTime
         if (Regex(" (what(s| is) the date( today)?|what(s| is) todays date|what day is( it)?( today)?|(aj )?(kya|kaun si|kaunsi) (tarikh|date|det) hai( aj)?|(tarikh|date|det) kya hai|kaun ?sa din hai|kya din hai|(aj ki )?(tarikh|date|det) batao) ").containsMatchIn(s)
             && !w.has(setOf("meeting", "miting", "kal", "ko", "se"))) return QuickCommand.TellDate
@@ -89,7 +120,10 @@ object QuickCommandParser {
             if (length != null || w.all { it.l in timer || it.l in orders || it.l in polite || it.l == "ek" }) return QuickCommand.Timer(length)
         }
         val wake = " ${w.joinToString(" ") { it.l }} ".let { s -> s.contains(" wake me ") || Regex(" mujhe .*(utha|jaga)(na|o| do| dena| dijiye)? ").containsMatchIn(s) }
-        if ((w.has(alarm) && w.has(orders)) || wake) {
+        // "आलम का फ़ोन आया था" has nothing to set; an alarm needs a verb that sets one, or a time and nothing else.
+        val sets = w.has(setOf("set", "sait", "seta", "laga", "lagao", "lagado", "lagaiye", "lagana", "rakho", "rakh", "make", "chahiye", "chahie"))
+        val about = w.has(alarm) && (sets || (w.size <= 7 && DateTimeParser.parse(text, now).time != null && w.none { it.l in later - setOf("kal", "tomorrow") }))
+        if (about || wake) {
             // An alarm rings within the next 24 hours; one for Friday is a reminder, which the planner handles.
             val at = DateTimeParser.parse(text, now)
             val next = at.time?.let { t -> if (t.isAfter(now.toLocalTime())) now.toLocalDate() else now.toLocalDate().plusDays(1) }
@@ -104,7 +138,13 @@ object QuickCommandParser {
 
     private fun controls(w: List<Tok>, s: String): QuickCommand? {
         if (w.size > 7 || w.has(later)) return null
-        if (w.has(torch)) return when { w.has(off) -> QuickCommand.Torch(false); w.has(on) || w.has(setOf("karo", "do")) || w.size == 1 -> QuickCommand.Torch(true); else -> null }
+        if (w.has(torch)) return when { w.has(off) || w.has(putOut) -> QuickCommand.Torch(false); w.has(on) || w.has(setOf("karo", "do")) || w.size == 1 -> QuickCommand.Torch(true); else -> null }
+        // "टॉर जला दो", and "जला दो" when the speech model lost the word: on a phone only the torch is lit or put out.
+        val rest = w.filter { it.l !in torchByEar && it.l !in polite && it.l !in setOf("to", "toh", "tau", "ise", "isko", "light", "lait", "batti") }
+        if (w.size <= 4 && rest.isNotEmpty() && rest.all { it.l in light || it.l in putOut || it.l in setOf("do", "dijiye", "dijie", "de", "on", "off", "band", "chalu") } && (w.has(torchByEar) || w.has(light) || w.has(putOut))) {
+            if (w.has(putOut) || (w.has(torchByEar) && w.has(setOf("off", "band")))) return QuickCommand.Torch(false)
+            if (w.has(light) || (w.has(torchByEar) && w.has(setOf("on", "chalu")))) return QuickCommand.Torch(true)
+        }
         if (w.has(volume)) return when {
             w.has(setOf("full", "max", "maximum", "phul")) || s.contains(" puri ") -> QuickCommand.Volume(QuickCommand.Volume.Change.MAX)
             w.has(setOf("mute", "band", "myut", "off")) -> QuickCommand.Volume(QuickCommand.Volume.Change.MUTE)
@@ -117,10 +157,94 @@ object QuickCommandParser {
             w.has(setOf("previous", "pichhla", "pichla", "last", "back")) -> QuickCommand.Media(QuickCommand.Media.Key.PREVIOUS)
             w.has(setOf("pause", "stop", "band", "roko", "rok", "poz")) -> QuickCommand.Media(QuickCommand.Media.Key.PAUSE)
             // Only "play music", not "play <a particular song>": the app cannot know what a music app has.
-            w.has(setOf("play", "bajao", "baja", "chalao", "chala", "ple", "sunao", "chalu")) -> QuickCommand.Media(QuickCommand.Media.Key.PLAY)
+            w.has(setOf("play", "bajao", "baja", "chalao", "chala", "ple", "sunao", "chalu")) -> play(w) ?: QuickCommand.Media(QuickCommand.Media.Key.PLAY)
             else -> null
         }
         return null
+    }
+
+    // ------------------------------------------------------------------ what another app does: music, a ride, the news, live facts
+
+    private val musicApps = mapOf("youtube" to "YouTube", "yutyub" to "YouTube", "yutub" to "YouTube", "yutiub" to "YouTube", "spotify" to "Spotify", "spotifai" to "Spotify", "spotiphai" to "Spotify",
+        "saavn" to "JioSaavn", "jiosaavn" to "JioSaavn", "savan" to "JioSaavn", "gaana" to "Gaana", "wynk" to "Wynk Music", "vink" to "Wynk Music")
+    /** Kinds of music: part of what is asked for ("भजन चलाओ"), unlike "गाना" or "music". */
+    private val musicKinds = setOf("bhajan", "gazal", "ghazal", "gajal", "qawwali", "kavvali", "playlist", "album", "radio", "rediyo", "podcast", "arti", "aarti", "kirtan", "geet", "git", "lori")
+    private val playWords = setOf("play", "ple", "bajao", "baja", "bajado", "chalao", "chala", "chalado", "sunao", "suna", "sunado", "lagao", "laga", "lagado")
+    private val rideApps = mapOf("rapido" to "Rapido", "raipido" to "Rapido", "repido" to "Rapido", "rapedo" to "Rapido", "raipdo" to "Rapido", "ola" to "Ola", "uber" to "Uber", "ubar" to "Uber", "oobar" to "Uber",
+        "indrive" to "inDrive", "yatri" to "Namma Yatri")
+    private val hired = setOf("cab", "kaib", "keb", "taxi", "taiksi", "teksi", "auto", "oto", "rickshaw", "riksha", "ride", "raid")
+    private val newsWords = setOf("news", "nyuz", "nyuj", "nyus", "khabren", "khabaren", "khabre", "khabare", "samachar", "headlines", "headline", "hedlains", "hedlain")
+    private val services = mapOf("zomato" to "Zomato", "jomato" to "Zomato", "zomaito" to "Zomato", "jomaito" to "Zomato", "swiggy" to "Swiggy", "svigi" to "Swiggy", "swigi" to "Swiggy", "sviggi" to "Swiggy",
+        "amazon" to "Amazon", "amezan" to "Amazon", "amejan" to "Amazon", "amaizan" to "Amazon", "flipkart" to "Flipkart", "phlipkart" to "Flipkart", "blinkit" to "Blinkit", "zepto" to "Zepto", "jepto" to "Zepto",
+        "paytm" to "Paytm", "petiem" to "Paytm", "phonepe" to "PhonePe", "fonpe" to "PhonePe", "phonpe" to "PhonePe", "gpay" to "GPay", "irctc" to "IRCTC", "myntra" to "Myntra", "meesho" to "Meesho")
+    private val market = setOf("gold", "sona", "sone", "silver", "chandi", "petrol", "diesel", "dijal", "dizal", "dollar", "dolar", "share", "sheyar", "stock", "stak", "sensex", "senseks", "nifty", "nifti",
+        "bitcoin", "bitkoin", "lpg", "cylinder", "silendar")
+    private val priceWords = setOf("bhav", "bhaav", "rate", "ret", "price", "prais", "kimat", "keemat", "dam", "daam")
+    private val weatherWords = setOf("weather", "vedar", "wedar", "mausam", "barish", "baarish", "temperature", "tapman", "taapman")
+    private val games = setOf("cricket", "kriket", "match", "maich", "ipl", "football", "futbal")
+    private val asking = setOf("kya", "kitna", "kitne", "kitni", "batao", "bata", "what", "how", "aj", "aaj", "today", "abhi", "now", "dikhao", "live", "laiv", "kaisa", "kaisi", "hoga", "hogi")
+    /** A plan, a "not", or the past: these are not orders to do something now. */
+    private val notNow = setOf("remind", "reminder", "yaad", "yad", "kal", "tomorrow", "parson", "meeting", "miting", "task", "cancel", "kainsal", "mat", "nahi", "nahin", "tha", "thi", "kyon", "why")
+    private val doNow = setOf("mangao", "manga", "mangvao", "mangwao", "kholo", "khol", "kholie", "kholiye", "khola", "karo", "kar", "kijiye", "kijie", "dikhao", "dikha", "dekho", "chalao", "chala", "bulao", "bula",
+        "lagao", "laga", "bajao", "baja", "sunao", "suna", "batao", "bata", "chahiye", "chahie")
+    private val englishOrders = setOf("open", "order", "book", "check", "recharge", "pay", "launch", "play", "get", "call", "show", "start", "take")
+
+    /** The verb an order ends with ("... मंगा दो" -> "manga"), or begins with in English. */
+    private fun isOrder(w: List<Tok>): Boolean =
+        w.dropLastWhile { it.l in setOf("do", "dijiye", "dijie", "de", "na", "please", "pliz", "abhi", "jaldi") }.lastOrNull()?.l in doNow || w.first().l in englishOrders
+
+    private fun handOff(w: List<Tok>): QuickCommand? {
+        if (w.size > 9 || w.has(notNow)) return null
+        // "... करना है": something to do later, not now.
+        if (w.size >= 2 && w.last().l in setOf("hai", "hain") && w[w.size - 2].l.let { it.length > 3 && (it.endsWith("na") || it.endsWith("ni") || it.endsWith("ne")) }) return null
+
+        if (w.size <= 7 && (w.has(newsWords) || (w.has(setOf("khabar")) && w.has(setOf("aj", "aaj", "taza", "taja", "top", "sunao", "dikhao", "batao", "kya"))))) return QuickCommand.News
+        // What changes by the hour is looked up in the browser, in the user's own words.
+        if (w.has(weatherWords) && (w.has(asking) || w.size <= 3)) return QuickCommand.WebSearch(w.text())
+        if (w.has(market) && (w.has(priceWords) || w.has(setOf("kitna", "kitne", "kitni", "kya"))) && !w.has(setOf("mera", "mere", "meri", "hamara", "hamare"))) return QuickCommand.WebSearch(w.text())
+        if (w.has(setOf("score", "skor")) && (w.has(games) || w.has(asking))) return QuickCommand.WebSearch(w.text())
+
+        val service = w.firstNotNullOfOrNull { rideApps[it.l] }
+        if (service != null && (isOrder(w) || w.has(setOf("book", "buk")) || w.size <= 2)) return QuickCommand.Ride(service)
+        if (service == null && w.has(hired) && w.has(setOf("book", "buk", "bulao", "bula", "mangao", "manga", "mangvao", "chahiye", "chahie")) && isOrder(w)) return QuickCommand.Ride("")
+        if (service == null && w.has(setOf("bike", "baik")) && w.has(hired + setOf("book", "buk", "bulao", "bula")) && isOrder(w)) return QuickCommand.Ride("")
+
+        // Another app's own business: "Zomato से खाना मंगाओ", "Amazon पर order check करो".
+        w.firstNotNullOfOrNull { services[it.l] }?.let { app -> if (w.size <= 7 && isOrder(w)) return QuickCommand.OpenApp(app) }
+
+        play(w)?.let { return it }
+
+        if (w.size <= 5) {
+            val panel = when {
+                w.has(setOf("wifi", "vaiphai", "vaifai", "vaiphay", "waifai")) -> QuickCommand.Panel.Which.WIFI
+                w.has(setOf("bluetooth", "blututh", "blututh", "blutooth")) -> QuickCommand.Panel.Which.BLUETOOTH
+                w.has(setOf("hotspot", "hautspaut", "hotspat", "hautspot", "hatspat", "hotspaut")) -> QuickCommand.Panel.Which.HOTSPOT
+                w.has(setOf("location", "lokeshan", "gps", "jipies")) -> QuickCommand.Panel.Which.LOCATION
+                w.has(setOf("data", "deta", "internet", "intarnet", "net")) && w.has(setOf("mobile", "mobail", "internet", "intarnet", "net")) -> QuickCommand.Panel.Which.INTERNET
+                else -> null
+            }
+            if (panel != null && (w.has(on) || w.has(off) || w.has(open) || w.has(setOf("setting", "settings", "seting", "setings", "karo", "kar")))) return QuickCommand.Panel(panel)
+            if (w.has(setOf("photo", "foto", "photo", "selfie", "selphi", "selfi", "tasvir", "tasveer", "picture", "pikchar")) && w.has(setOf("khicho", "khincho", "khinch", "khich", "lo", "le", "take", "click", "klik", "nikalo", "nikal")))
+                return QuickCommand.Photo(false)
+            if (w.has(setOf("video", "vidiyo", "vidio")) && w.has(setOf("record", "rikard", "rikord", "rekard", "banao", "bana", "shuru", "start"))) return QuickCommand.Photo(true)
+        }
+        return null
+    }
+
+    /** "play Kesariya", "अरिजीत के गाने बजाओ", "यूट्यूब पर भजन चलाओ". Null when it is not about music. */
+    private fun play(w: List<Tok>): QuickCommand? {
+        if (w.has(setOf("store", "stor")) || w.has(notNow)) return null             // "Play Store"
+        val english = w.first().l in setOf("play", "ple")
+        val hindi = w.dropLastWhile { it.l in setOf("do", "dijiye", "dijie", "de", "na", "please", "pliz", "karo", "kar") }.lastOrNull()?.l in playWords
+        if (!english && !hindi) return null
+        val app = w.firstNotNullOfOrNull { musicApps[it.l] }.orEmpty()
+        val small = polite + setOf("par", "pe", "me", "mein", "on", "in", "ka", "ke", "ki", "koi", "ek", "some", "any", "sa", "se", "vala", "wala", "vale", "wale", "for", "by", "of", "do", "dijiye", "de", "karo", "kar", "achha", "accha", "badhiya")
+        val about = w.filter { it.l !in playWords && it.l !in small && musicApps[it.l] == null }
+        // "AC चलाओ", "गाड़ी चलाओ": in Hindi it is music only with a music word or a music app.
+        if (!english && app.isEmpty() && about.none { it.l in songs || it.l in musicKinds }) return null
+        val named = about.filter { it.l !in songs }
+        if (named.isEmpty() && app.isEmpty()) return QuickCommand.Media(QuickCommand.Media.Key.PLAY)
+        return if (named.size > 6) null else QuickCommand.Play(named.text(), app)
     }
 
     // ------------------------------------------------------------------ apps, directions, web search
@@ -132,6 +256,13 @@ object QuickCommandParser {
         if (nav in 0..2) {
             val place = w.drop(nav + 1).dropWhile { it.l in setOf("to", "me", "for", "the") }.text()
             if (place.isNotBlank()) return QuickCommand.Navigate(place)
+        }
+        // "nearest ATM", "नज़दीकी पेट्रोल पंप कहाँ है", "पास में कोई होटल दिखाओ".
+        val nearWords = setOf("nearest", "nearby", "najdiki", "nazdiki", "najdik", "nazdik", "najadiki", "nazadiki")
+        val nearMe = w.zipWithNext().any { (a, b) -> (a.l == "near" && b.l == "me") || (a.l in setOf("pas", "paas") && b.l in setOf("me", "mein", "men")) }
+        if (w.size <= 7 && (w.has(nearWords) || (nearMe && (w.first().l != "mere") && (w.has(setOf("koi", "kahan", "kaha", "dikhao", "batao", "dhundho", "find", "where")) || w.any { it.l == "near" })))) {
+            val place = w.filter { it.l !in nearWords && it.l !in polite && it.l !in setOf("near", "me", "mein", "men", "pas", "paas", "koi", "kahan", "kaha", "hai", "hain", "where", "is", "dikhao", "batao", "dhundho", "find", "sabse", "ka", "ki", "ke", "rasta") }.text()
+            if (place.isNotBlank()) return QuickCommand.Navigate("$place near me")
         }
         val way = w.indexOfFirst { it.l in setOf("rasta", "raasta", "rast") }
         if (way >= 2 && w[way - 1].l in setOf("ka", "tak") && w.drop(way + 1).has(setOf("dikhao", "batao", "dikha", "bata", "dikhaiye", "bataiye")))
@@ -164,7 +295,8 @@ object AppNames {
         "chrome" to listOf("krom", "chrom"), "maps" to listOf("maips", "maip", "map", "google maps", "naksha"), "gmail" to listOf("jimel", "jimeil"),
         "settings" to listOf("setings", "setting", "seting", "saitings", "saiting", "setinga"), "calendar" to listOf("kailendar", "kelendar", "kaileandar"), "calculator" to listOf("kailkuletar", "kelkuletar", "kailkulatar"),
         "photos" to listOf("fotos", "photo", "foto", "gallery", "gailari", "gelari", "gailri", "gelri", "gailaree", "gailree"), "clock" to listOf("klok", "ghadi", "ghari"), "facebook" to listOf("phesabuk", "fesbuk", "phesbuk"), "instagram" to listOf("instagram", "instagraim", "insta"),
-        "phone" to listOf("fon", "dialer", "phon"), "messages" to listOf("maisej", "message", "mesej"), "contacts" to listOf("kontaikt", "kantekt", "contact"), "paytm" to listOf("petiem", "peteem"), "play store" to listOf("ple stor", "playstore", "plestor"), "files" to listOf("fails", "fail", "file")
+        "phone" to listOf("fon", "dialer", "phon"), "messages" to listOf("maisej", "message", "mesej"), "contacts" to listOf("kontaikt", "kantekt", "contact"), "paytm" to listOf("petiem", "peteem"), "rapido" to listOf("raipido", "repido", "rapedo"), "uber" to listOf("ubar", "oobar"), "zomato" to listOf("jomaito", "zomaito", "jomato"), "swiggy" to listOf("svigi", "swigi"),
+        "amazon" to listOf("amezan", "amejan", "amaizan"), "flipkart" to listOf("phlipkart"), "phonepe" to listOf("fonpe", "phonpe"), "gpay" to listOf("google pay", "jipe", "gugal pe"), "play store" to listOf("ple stor", "playstore", "plestor"), "files" to listOf("fails", "fail", "file")
     )
 
     fun find(name: String, labels: List<String>): String? {

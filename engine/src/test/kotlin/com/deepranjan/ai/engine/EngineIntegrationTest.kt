@@ -24,6 +24,7 @@ import com.deepranjan.ai.core.speech.SentenceStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
@@ -139,6 +140,33 @@ class EngineIntegrationTest {
         println("[engine] unknown-fact answer: ${unknown.str("display_en")}")
         assertFalse("must not invent a phone number: $text", Regex("\\d{5,}").containsMatchIn(text))
         assertTrue("should say it is not saved: $text", listOf("not", "don't", "do not", "no ").any { it in text })
+    }
+
+    /** Questions outside the saved records: answered from what the model knows; what changes daily is declined, not invented. */
+    @Test fun generalQuestionsAreAnsweredAndLiveFactsAreNotInvented() {
+        val sys = Prompts.chatSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        fun ask(q: String) = JsonTools.firstObject(gen(sys, q, Prompts.replySchema).text)!!.also { println("[engine] general: $q -> ${it.str("display_en")} | ${it.str("speech_hi")}") }
+        val capital = ask("What is the capital of Australia?")
+        assertTrue("general knowledge: ${capital.str("display_en")}", capital.str("display_en").contains("Canberra", ignoreCase = true))
+        val concept = ask("GST में input tax credit क्या होता है?")
+        assertTrue("a business concept is explained: ${concept.str("display_en")}", concept.str("display_en").length > 40 && concept.str("display_en").contains("tax", ignoreCase = true))
+        assertTrue("spoken in Hindi", devanagari.containsMatchIn(concept.str("speech_hi")))
+        val live = ask("आज सोने का भाव क्या है?").str("display_en").lowercase()
+        assertFalse("must not invent today's gold price: $live", Regex("\\d{4,}|\\d,\\d{3}").containsMatchIn(live))
+    }
+
+    @Test fun aBusinessPlanIsWrittenWithoutInventingTheUsersFigures() {
+        var pieces = 0
+        val t0 = System.nanoTime()
+        val r = runBlocking { llm!!.generate(LlmRequest(listOf(LlmMessage.system(Prompts.composeSystem("Deepranjan", now, savedInfo)), LlmMessage.user("Make a business plan for opening a second hardware shop in Patna")),
+            maxTokens = 650, temperature = 0.4f)) { pieces++ } }
+        val text = r.text.trim()
+        println("[engine] plan: ${text.length} chars, ${(System.nanoTime() - t0) / 1_000_000} ms, $pieces pieces\n$text")
+        assertTrue("written piece by piece, for the screen", pieces > 20)
+        assertTrue("too short: $text", text.length > 600)
+        for (h in listOf("Summary", "Customers", "Risks")) assertTrue("heading $h missing", text.contains(h, ignoreCase = true))
+        assertFalse("plain text, not JSON", text.trimStart().startsWith("{"))
+        assertFalse("screen text is English", devanagari.containsMatchIn(text.take(300)))
     }
 
     private val transcript = """
@@ -384,6 +412,54 @@ class EngineIntegrationTest {
     }
 
     // ------------------------------------------------------------------ "Hey Deep" and phone actions
+
+    @Test fun anAbandonedRecognitionStopsEarlyAndTheNextOneWorks() = runBlocking<Unit> {
+        val m = sttHindi()
+        val rnd = java.util.Random(1)
+        fun noise(seconds: Int) = FloatArray(WhisperModel.SAMPLE_RATE * seconds) { rnd.nextGaussian().toFloat() * 0.05f }
+        m.transcribe(noise(1), "hi", threads = 2, shortAudio = true)            // warm up
+        for ((what, pcm, short) in listOf(Triple("command", noise(4), true), Triple("long", noise(28), false))) {
+            val t0 = System.nanoTime(); m.transcribe(pcm, "hi", threads = 2, shortAudio = short); val full = (System.nanoTime() - t0) / 1_000_000
+            var finished = false
+            val job = launch(kotlinx.coroutines.Dispatchers.Default) { m.transcribe(pcm, "hi", threads = 2, shortAudio = short); finished = true }
+            kotlinx.coroutines.delay(full / 10)
+            val t1 = System.nanoTime(); job.cancel(); job.join(); val stop = (System.nanoTime() - t1) / 1_000_000
+            println("$what: recognition takes $full ms, stops in $stop ms")
+            assertTrue("an abandoned result must not be delivered", !finished)
+            assertTrue("$what: ran on for $stop of $full ms", stop < full * 0.85)
+        }
+        assertTrue("usable afterwards", m.transcribe(noise(1), "hi", threads = 2, shortAudio = true).language == "hi")
+    }
+
+    /** Spoken everyday requests, through the voice check, the speech model and the rules, exactly as on the phone. */
+    @Test fun everydayRequestsAreUnderstoodAsTheSpeechModelWritesThem() = runBlocking<Unit> {
+        val dir = File(modelsDir, "audio/everyday")
+        assumeTrue("everyday audio not present", File(dir, "manifest.json").isFile && vad.isFile)
+        val only = System.getenv("EVERYDAY_ONLY").orEmpty()
+        val now = java.time.LocalDateTime.of(2026, 12, 29, 20, 0)
+        val wrong = ArrayList<String>(); var n = 0
+        for (e in JsonTools.json.parseToJsonElement(File(dir, "manifest.json").readText()) as kotlinx.serialization.json.JsonArray) {
+            val o = e as kotlinx.serialization.json.JsonObject
+            val file = o.str("file"); val want = o.str("want")
+            if (!Regex(only).containsMatchIn(file)) continue
+            val pcm = Audio.readWav(File(dir, file))
+            // Half a second of room before and after, as a microphone records it.
+            val recorded = FloatArray(8000) + pcm + FloatArray(14400)
+            val spoken = VoiceActivity.speechOnly(vad, recorded)!!
+            val text = sttHindi().transcribe(spoken, language = "hi", threads = 4, shortAudio = true, prompt = System.getenv("EVERYDAY_PROMPT") ?: com.deepranjan.ai.core.speech.CommandVocabulary.PROMPT).text
+            // After "Hey Deep" the listener hands on what follows the wake words.
+            val said = if (file.startsWith("hey_")) com.deepranjan.ai.core.agent.WakePhrase.stripAfterWake(text) else text
+            val got = com.deepranjan.ai.core.agent.QuickCommandParser.parse(said, now)?.toString()
+                ?: com.deepranjan.ai.core.assistant.Calculator.answer(said)?.text
+                ?: com.deepranjan.ai.core.assistant.Composer.kind(said)?.let { "WRITE $it" }
+                ?: com.deepranjan.ai.core.assistant.FastPath.parse(said, now)?.type?.toString().orEmpty()
+            println("EVERYDAY $file\t${recorded.size / 16}ms -> ${spoken.size / 16}ms\t$text\t$got")
+            n++
+            if (want.isNotEmpty() && !got.startsWith(want)) wrong += "$file: heard \"$text\" -> ${got.ifEmpty { "nothing" }}, wanted $want"
+        }
+        println("EVERYDAY ${n - wrong.size} of $n understood")
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
 
     @Test fun wakeWordsAreCaughtAndOtherSpeechIsIgnored() = runBlocking<Unit> {
         val tinyFile = File(modelsDir, "wake/ggml-tiny-q8_0.bin")

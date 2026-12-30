@@ -57,6 +57,8 @@ data class AppSettings(
     val phoneActions: Boolean = false,
     /** Listen for "Hey Deep" in the background (a visible, always-on microphone service). */
     val wakeWord: Boolean = false,
+    /** Spoken tasks, meetings and facts in the usual wording are saved at once, in the user's own words, without waiting for the language model. */
+    val instantDictation: Boolean = true,
     /** After an answer, listen a few seconds more for the next request. */
     val followUps: Boolean = true,
     /** Let the assistant sheet work on a locked phone without unlocking first. */
@@ -118,6 +120,7 @@ class SettingsStore(private val context: Context) {
         val wakeWord = booleanPreferencesKey("wakeWord")
         val askBeforeCalling = booleanPreferencesKey("askBeforeCalling")
         val followUps = booleanPreferencesKey("followUps")
+        val instantDictation = booleanPreferencesKey("instantDictation")
         val assistWhenLocked = booleanPreferencesKey("assistWhenLocked")
         val messageApps = stringPreferencesKey("messageApps")
         val people = stringPreferencesKey("people")
@@ -169,6 +172,7 @@ class SettingsStore(private val context: Context) {
             wakeWord = p[K.wakeWord] ?: d.wakeWord,
             askBeforeCalling = p[K.askBeforeCalling] ?: d.askBeforeCalling,
             followUps = p[K.followUps] ?: d.followUps,
+            instantDictation = p[K.instantDictation] ?: d.instantDictation,
             assistWhenLocked = p[K.assistWhenLocked] ?: d.assistWhenLocked,
             messageApps = p[K.messageApps] ?: d.messageApps,
             people = p[K.people] ?: d.people,
@@ -214,6 +218,7 @@ class SettingsStore(private val context: Context) {
             p[K.wakeWord] = s.wakeWord
             p[K.askBeforeCalling] = s.askBeforeCalling
             p[K.followUps] = s.followUps
+            p[K.instantDictation] = s.instantDictation
             p[K.assistWhenLocked] = s.assistWhenLocked
             p[K.messageApps] = s.messageApps
             p[K.people] = s.people

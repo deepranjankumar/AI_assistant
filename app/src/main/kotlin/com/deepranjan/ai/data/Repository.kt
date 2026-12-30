@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-enum class ReportType(val label: String) { BRIEFING("Daily briefing"), DAILY("Daily performance"), MEETING("Meeting report"), DECISION("Decision support") }
+enum class ReportType(val label: String) { BRIEFING("Daily briefing"), DAILY("Daily performance"), MEETING("Meeting report"), DECISION("Decision support"), DOCUMENT("Written for you") }
 
 data class Report(
     val id: Long, val type: ReportType, val date: LocalDate, val title: String, val body: String,

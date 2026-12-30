@@ -362,11 +362,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelDownload(spec: ModelSpec) = g.models.cancelDownload(spec)
     fun deleteModel(id: String) = launch { g.ai.release(); g.models.delete(id) }
     fun importModel(uri: Uri, kind: ModelKind) = launch { toast("Importing..."); toast(g.models.importFromUri(uri, kind)) }
-    fun importPushed() = launch { g.models.importPushedFiles().forEach { toast(it) } }
     private val _importing = MutableStateFlow(false)
     /** True while a picked folder is being copied and verified (several minutes for the large models). */
     val importing: StateFlow<Boolean> = _importing
     val importResults = MutableStateFlow<List<String>>(emptyList())
+    fun importPushed() {
+        if (_importing.value) return
+        _importing.value = true; importResults.value = emptyList()
+        launch { try { importResults.value = g.models.importPushedFiles() } finally { _importing.value = false } }
+    }
     fun importFolder(uri: Uri) {
         if (_importing.value) return
         _importing.value = true; importResults.value = emptyList()

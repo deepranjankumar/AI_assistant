@@ -93,6 +93,22 @@ class AndroidMail(private val context: Context) : MailComposer {
         Notifications.post(context, Notifications.ID_EMAIL_READY, n)
         return false
     }
+
+    override fun message(number: String, text: String, sms: Boolean): String? {
+        if ((context.applicationContext as? App)?.inForeground != true) return null
+        fun open(i: Intent) = runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
+        if (!sms) {
+            // WhatsApp wants the number with its country code; contacts are often saved without it.
+            val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
+            val country = listOf(tm?.simCountryIso, tm?.networkCountryIso, java.util.Locale.getDefault().country).firstOrNull { !it.isNullOrBlank() } ?: "IN"
+            val full = android.telephony.PhoneNumberUtils.formatNumberToE164(number, country.uppercase()) ?: number
+            val chat = Uri.parse("https://wa.me/" + full.filter { it.isDigit() } + "?text=" + Uri.encode(text))
+            // The link is opened by WhatsApp itself, on the phone; no web page is loaded.
+            for ((pkg, label) in listOf("com.whatsapp" to "WhatsApp", "com.whatsapp.w4b" to "WhatsApp Business"))
+                if (open(Intent(Intent.ACTION_VIEW, chat).setPackage(pkg))) return label
+        }
+        return if (open(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", text))) "your SMS app" else null
+    }
 }
 
 /**

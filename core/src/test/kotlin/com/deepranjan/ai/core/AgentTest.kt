@@ -90,7 +90,7 @@ class AgentTest {
             assertEquals(s, DeviceCommand.AnalyzeLastMessage, cmd(s))
         for (s in listOf("read my last message", "last message padho", "आखिरी मैसेज पढ़ो", "kiska message aaya", "naya message sunao", "show the latest whatsapp message"))
             assertEquals(s, DeviceCommand.ReadLastMessage, cmd(s))
-        assertNull(cmd("send a message to the supplier about the payment"))
+        assertEquals("a subject is not the text", DeviceCommand.Message("supplier", ""), cmd("send a message to the supplier about the payment"))
         assertNull(cmd("Remember that the message from the bank said the limit is 5 lakh and what we discussed in the meeting about it matters"))
     }
 
@@ -163,6 +163,8 @@ class AgentTest {
         assertEquals(WakeDecision.Result.Ignore, WakeDecision.decide("कल मुझे डिस्ट्रीब्यूटर से मिलना है", long))
         assertEquals(WakeDecision.Result.Ignore, WakeDecision.decide("सर पटना में पिछले महीने सेल्स बारह प्रतिशत गिरी है", long))
         // The wake words alone, however they were spelled: ask what is wanted.
+        assertEquals("an everyday request after garbled wake words", WakeDecision.Result.Request("अभी कितने बजे हैं"), WakeDecision.decide("डी अभी कितने बजे हैं", 3.2f))
+        assertEquals(WakeDecision.Result.Request("अभी कितने बचे हैं"), WakeDecision.decide("खे डी अभी कितने बचे हैं", 3.6f))
         for (heard in listOf("हे दीप", "दी", "थे", "हेदी", "यदि")) assertEquals(heard, WakeDecision.Result.AskForRequest, WakeDecision.decide(heard, 2.6f))
     }
 

@@ -202,6 +202,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             val isAssistant = remember(tick) { vm.isDefaultAssistant() }
             Muted("Make Deepranjan AI the phone's assistant app. Then the phone's assistant gesture, usually press and hold the power button or a swipe from a bottom corner " +
                 "(the phone's gesture settings say which), opens it listening. You speak, it acts and answers, and it closes. The microphone is on only for those seconds.")
+            // Seen once in testing, after the device lost power without shutting down: chosen as assistant, but not started by Android.
+            if (isAssistant && com.deepranjan.ai.assist.AssistBridge.connected.not()) Muted("Android has not started the assistant service. If the assistant button does nothing, restart the phone once.")
             StatusLine(isAssistant, if (isAssistant) "Deepranjan AI is the phone's assistant app" else "Another app is the phone's assistant", if (isAssistant) "Change" else "Choose") {
                 runCatching { ctx.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } }
             }
@@ -209,6 +211,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ctx.startActivity(com.deepranjan.ai.assist.AssistActivity.intent(ctx)) }) { Text("Try it now") }
             }
+            Toggle("Save what I dictate at once", "A spoken task, meeting or \"remember that...\" is saved immediately in your own words. Off: the AI model reads every sentence first and writes an English title, which takes several seconds each time.", s.instantDictation) { v -> vm.updateSettings { it.copy(instantDictation = v) } }
             Toggle("Keep listening after an answer", "After answering, it listens five more seconds, so you can ask the next thing without pressing anything.", s.followUps) { v -> vm.updateSettings { it.copy(followUps = v) } }
             Toggle("Allow on the lock screen", "Off: on a locked phone the assistant button asks you to unlock first, and \"Hey Deep\" does not read or send messages. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }
 

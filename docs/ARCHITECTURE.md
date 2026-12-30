@@ -244,8 +244,9 @@ What keeps the wait short, in the order it happens:
    `RoomNoise` takes the quietest moment of the last five seconds as the room, so a fan neither counts
    as speech nor keeps the recording open. Before transcription a voice-activity model checks that
    somebody spoke: a speech model given only noise invents words.
-3. Phone commands, reminders with a time, and plain questions are understood by rules
-   (`FastPath`), without the language model. It answers only when the wording leaves no doubt;
+3. Phone commands, reminders with a time, plain questions, and dictated tasks, meetings and facts in
+   the usual wording are understood by rules (`FastPath`), without the language model. Sums
+   (`Calculator`, `SpokenNumbers`) are worked out exactly in code. It answers only when the wording leaves no doubt;
    everything else goes to the model. Such a reminder keeps the user's own words as its title
    instead of an English translation. Typed requests always go to the model.
 4. For answers the model writes, the spoken Hindi comes first in the JSON (`spokenReplySchema`),

@@ -125,6 +125,7 @@ permission, which you grant and can take back at any time.
 | "Read my last message", "analyse my last message" | Notification access | Notifications of WhatsApp and WhatsApp Business only: sender and text. Kept in memory, not on disk | Nothing |
 | "Reply him ..." | Notification access | As above | The reply text, through that notification's own reply box. WhatsApp sends it, exactly as if you had typed it there |
 | "Open WhatsApp", directions, "google ..." | None | The names of the installed apps | Opens the app, map or browser. **The place or search words are handed to that app, which may use the internet** |
+| "Message papa that ..." | Contacts | The contact's phone number | The chat is opened in WhatsApp or the SMS app with your words written, not sent. **You** press Send |
 | "Mail Verma ji that ..." | Contacts | The contact's email address | A filled-in email opened in your mail app. **You** press Send |
 
 Rules that are enforced in code, not left to a model:

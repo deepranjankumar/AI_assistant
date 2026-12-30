@@ -47,6 +47,8 @@ private class FakePhone : ContactsSource, PhoneDialer, MessageSource, MailCompos
     override fun call(number: String): Boolean { dialled += number; return true }
     override fun recent() = inbox.sortedByDescending { it.time }
     override fun reply(message: IncomingMessage, text: String): Boolean { sent += message.sender to text; return true }
+    val written = ArrayList<Triple<String, String, Boolean>>()
+    override fun message(number: String, text: String, sms: Boolean): String { written += Triple(number, text, sms); return if (sms) "your SMS app" else "WhatsApp" }
     override fun compose(to: String, subject: String, body: String): Boolean { mails += Triple(to, subject, body); return true }
     // The three "allowed" questions share one name in the interfaces.
     override fun allowed(): Boolean = error("asked through a typed view")
@@ -95,6 +97,32 @@ class PhoneActionsTest {
         assertEquals("+913333333333", phone.dialled.last())
     }
 
+    @Test fun aNewMessageIsWrittenInTheUsersOwnWordsForThemToSend() {
+        val r = say("पापा को मैसेज करो कि मैं और मम्मी आठ बजे आएंगे")
+        assertEquals(Triple("+911111111111", "मैं और मम्मी आठ बजे आएंगे", false), phone.written.single())
+        assertTrue(r.endsTurn && r.text.contains("Press Send there")); assertTrue(phone.sent.isEmpty())
+        // Without the text it asks; "no" drops it.
+        val q = say("Sharma ji ko SMS bhejo"); assertTrue(q.needsConfirmation && q.wantsWords)
+        say("rate card is ready"); assertEquals(Triple("+913333333333", "rate card is ready", true), phone.written.last())
+        say("message papa"); say("नहीं"); assertEquals(2, phone.written.size)
+        // An unclear name is asked about, and the text is kept.
+        assertTrue(say("send a message to Amit that the meeting is at five").text.contains("Which one?"))
+        say("Amit Singh"); assertEquals(Triple("+918888888888", "the meeting is at five", false), phone.written.last())
+    }
+
+    @Test fun aLockedPhoneWritesNoMessage() {
+        graph.deviceAgent.locked = { true }
+        try { assertTrue(say("message papa that I am late").text.startsWith("Unlock")); assertTrue(phone.written.isEmpty()) } finally { graph.deviceAgent.locked = { false } }
+    }
+
+    @Test fun severalRequestsInOneSentenceAreAllDone() = runBlocking<Unit> {
+        val r = say("call papa and remind me at 4 pm to pay the electricity bill")
+        assertEquals(listOf("+911111111111"), phone.dialled); assertEquals(1, graph.repo.allReminders().size)
+        assertTrue(r.endsTurn && r.text.contains("Calling Papa") && r.text.contains("I will remind you"))
+        val q = say("remind me at 5 pm to lock the shop and call Amit")
+        assertTrue("a question is asked, not guessed", q.needsConfirmation); assertEquals(1, phone.dialled.size); assertEquals(2, graph.repo.allReminders().size)
+    }
+
     @Test fun planningACallNeverPlacesOne() = runBlocking<Unit> {
         say("Remind me to call the bank at 4 pm today.")
         say("papa ko call karna hai")
@@ -115,6 +143,7 @@ class PhoneActionsTest {
     @Test fun anUnknownNameIsLearnedOnceAndUsedAfterwards() {
         val q = say("call boss")
         assertTrue(q.needsConfirmation && q.text.contains("do not know who \"boss\" is"))
+        assertTrue("a name is wanted, not yes or no", q.wantsWords)
         assertTrue(phone.dialled.isEmpty())
         val r = say("Verma Traders")
         assertEquals(listOf("+915555555555"), phone.dialled)

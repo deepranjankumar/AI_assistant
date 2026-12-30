@@ -45,6 +45,9 @@ interface MessageSource {
 interface MailComposer {
     /** Opens the phone's mail app with the email filled in. @return false when it could only leave a notification to tap. */
     fun compose(to: String, subject: String, body: String): Boolean
+
+    /** Opens the chat with [number] in WhatsApp (or the SMS app), with [text] written and not sent. @return the app's name; null when no screen could be opened. */
+    fun message(number: String, text: String, sms: Boolean): String? = null
 }
 
 /**
@@ -76,6 +79,8 @@ class DeviceAgent(
 ) {
     private sealed interface Pending {
         data class SendReply(val message: IncomingMessage, val draft: String) : Pending
+        /** Whom to write to is known, what to write is not. */
+        data class WhatToWrite(val contact: ContactEntry, val sms: Boolean) : Pending
         data class ConfirmCall(val name: String, val number: String) : Pending
         /** The spoken name matched nobody or several people; the next sentence names the contact. */
         data class WhoIs(val spoken: String, val candidates: List<ContactEntry>, val learn: Boolean, val then: DeviceCommand) : Pending
@@ -109,6 +114,7 @@ class DeviceAgent(
             DeviceCommand.ReadLastMessage -> read(s)
             DeviceCommand.AnalyzeLastMessage -> analyse(s)
             is DeviceCommand.Email -> email(cmd, s)
+            is DeviceCommand.Message -> newMessage(cmd, s)
         }
     }
 
@@ -123,7 +129,7 @@ class DeviceAgent(
             is Pending.SendReply -> return when (answer) {
                 true -> {
                     pending = null
-                    if (p.draft.isBlank()) return AssistantReply("There is nothing to send yet. Tell me what to say.", "$hi, बताइए क्या लिखना है।", true).also { pending = p }
+                    if (p.draft.isBlank()) return AssistantReply("There is nothing to send yet. Tell me what to say.", "$hi, बताइए क्या लिखना है।", true, wantsWords = true).also { pending = p }
                     if (messages.reply(p.message, p.draft)) AssistantReply("Sent to ${p.message.sender} on ${p.message.appLabel}:\n\"${p.draft}\"", "$hi, ${p.message.sender} को जवाब भेज दिया।")
                     else AssistantReply("It could not be sent: the message's notification is no longer there. Open ${p.message.appLabel} to answer.\nThe text was: \"${p.draft}\"",
                         "$hi, जवाब नहीं भेज पाया। ${p.message.appLabel} खोलकर भेजिए।")
@@ -135,6 +141,12 @@ class DeviceAgent(
                     val draft = draft(p.message, said, p.draft, s)
                     askToSend(p.message, draft, s)
                 }
+            }
+            is Pending.WhatToWrite -> {
+                pending = null
+                if (answer == false) return AssistantReply("Okay, no message.", "$hi, ठीक है, मैसेज नहीं लिखा।")
+                if (DeviceCommandParser.parse(said) != null) return null
+                return write(p.contact, said, p.sms, s)
             }
             is Pending.ConfirmCall -> return when (answer) {
                 true -> { pending = null; place(p.name, p.number, s) }
@@ -150,13 +162,14 @@ class DeviceAgent(
                     ?: return AssistantReply(
                         if (ranked.isEmpty()) "I could not find \"$said\" in your contacts either. Say the name as it is saved, or say cancel."
                         else "That still fits several contacts: ${ranked.take(4).joinToString(", ") { it.contact.name }}. Say the full name, or say cancel.",
-                        "$hi, यह नाम नहीं मिला। कॉन्टैक्ट में जैसा नाम है वैसा बोलिए, या कैंसल बोलिए।", true)
+                        "$hi, यह नाम नहीं मिला। कॉन्टैक्ट में जैसा नाम है वैसा बोलिए, या कैंसल बोलिए।", true, wantsWords = true)
                 pending = null
                 if (p.learn) settings.update { it.withPerson(p.spoken, one.contact.name) }
                 val learned = if (p.learn) "I will remember that \"${p.spoken}\" is ${one.contact.name}. " else ""
                 val next = when (val t = p.then) {
                     is DeviceCommand.Call -> callContact(one.contact, settings.get(), sure = true)
                     is DeviceCommand.Email -> emailContact(one.contact, t.about, settings.get())
+                    is DeviceCommand.Message -> write(one.contact, t.text, t.sms, settings.get())
                     else -> return null
                 }
                 return next.copy(text = learned + next.text)
@@ -196,12 +209,12 @@ class DeviceAgent(
             is Found.Several -> {
                 pending = Pending.WhoIs(spoken, found.matches.map { it.contact }, learn = false, then = then)
                 AssistantReply("\"$spoken\" fits several contacts: ${found.matches.joinToString(", ") { it.contact.name }}. Which one? Say the full name.",
-                    "$hi, इस नाम के कई कॉन्टैक्ट हैं। पूरा नाम बताइए।", true)
+                    "$hi, इस नाम के कई कॉन्टैक्ट हैं। पूरा नाम बताइए।", true, wantsWords = true)
             }
             else -> {
                 pending = Pending.WhoIs(spoken, emptyList(), learn = true, then = then)
                 AssistantReply("I do not know who \"$spoken\" is in your contacts$what. Say the name as it is saved and I will remember it, or say cancel.",
-                    "$hi, मुझे नहीं पता कॉन्टैक्ट में $spoken किस नाम से है। जैसा नाम सेव है वैसा बोलिए, मैं याद रखूँगा।", true)
+                    "$hi, मुझे नहीं पता कॉन्टैक्ट में $spoken किस नाम से है। जैसा नाम सेव है वैसा बोलिए, मैं याद रखूँगा।", true, wantsWords = true)
             }
         }
     }
@@ -287,7 +300,7 @@ class DeviceAgent(
         pending = Pending.SendReply(m, draft)
         if (draft.isBlank()) return AssistantReply(
             "${m.sender} wrote: \"${m.text}\"\n\nWhat should I answer? Tell me the reply in your words (no language model is installed, so I cannot write it for you).",
-            "$hi, ${m.sender} को क्या जवाब दूँ? बताइए।", true)
+            "$hi, ${m.sender} को क्या जवाब दूँ? बताइए।", true, wantsWords = true)
         // A reply to a group message goes to everyone in the group: say so before asking.
         val where = m.group?.let { " to the whole group \"$it\"" }.orEmpty()
         val whereHi = m.group?.let { "$it ग्रुप में " }.orEmpty()
@@ -318,6 +331,30 @@ class DeviceAgent(
             o.str("suggested_reply").takeIf { it.isNotBlank() }?.let { append("\nA possible reply (my suggestion, not sent): \"$it\"\nSay \"reply\" and tell me what to say when you are ready.") }
         }
         return AssistantReply(text, o.str("speech_hi").ifBlank { "$hi, ${m.sender} का मैसेज है: ${m.text}" })
+    }
+
+    // ------------------------------------------------------------------ new messages
+
+    private fun newMessage(cmd: DeviceCommand.Message, s: AppSettings): AssistantReply {
+        if (!contacts.allowed()) return needContacts(s)
+        val pool = contacts.all().filter { it.phones.isNotEmpty() }
+        return when (val f = find(cmd.who, pool, s)) {
+            // Not quite sure is good enough here: the chat opens under its name and the user presses Send.
+            is Found.One -> write(f.contact, cmd.text, cmd.sms, s)
+            else -> askWho(cmd.who, f, cmd, s, " with a phone number")
+        }
+    }
+
+    /** Exactly the user's words: no model rewrites what goes out in their name. */
+    private fun write(c: ContactEntry, text: String, sms: Boolean, s: AppSettings): AssistantReply {
+        val hi = s.planner.userNameHi
+        if (text.isBlank()) {
+            pending = Pending.WhatToWrite(c, sms)
+            return AssistantReply("What should I write to ${c.name}?", "${c.name} को क्या लिखूँ?", needsConfirmation = true, wantsWords = true)
+        }
+        val app = mail.message(c.phones.first(), text.trim(), sms)
+            ?: return AssistantReply("I could not open the chat with ${c.name}. Android allows it only while the assistant is on screen.\nThe text was: \"${text.trim()}\"", "$hi, मैसेज नहीं खुल पाया। फ़ोन अनलॉक करके दोबारा कहिए।")
+        return AssistantReply("The message to ${c.name} is written in $app:\n\"${text.trim()}\"\nPress Send there.", "${c.name} का मैसेज लिख दिया है। भेजने का बटन दबा दीजिए।", endsTurn = true)
     }
 
     // ------------------------------------------------------------------ email

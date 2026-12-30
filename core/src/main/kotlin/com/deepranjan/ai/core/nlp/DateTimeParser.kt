@@ -97,7 +97,11 @@ object DateTimeParser {
                 "आज|कल|परसों|दिन|हफ्ते|हफ़्ते|सप्ताह|महीने|महीना|साल|तारीख|tarikh)$E").containsMatchIn(t)
     }
 
-    fun parse(raw: String, now: LocalDateTime): ParsedWhen {
+    /** The speech model sometimes writes "बजे" as "बचे". After a part of the day and a number it can only be the hour. */
+    private val heardBaje = Regex("(सुबह|शाम|रात|दोपहर|subah|sham|shaam|raat|rat|dopahar)(\\s+\\S+)\\s+(?:बचे|बछे|bache)(?=\\s|$)")
+
+    fun parse(rawSaid: String, now: LocalDateTime): ParsedWhen {
+        val raw = heardBaje.replace(rawSaid) { it.groupValues[1] + it.groupValues[2] + " बजे" }
         val text = normalise(raw)
         // "in 10 minutes", "दस मिनट बाद", "आधे घंटे में": counted from now, to the minute.
         relativeSeconds(text)?.let { val at = now.plusSeconds(it.toLong()); return ParsedWhen(at.toLocalDate(), at.toLocalTime().withSecond(0).withNano(0)) }

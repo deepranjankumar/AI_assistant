@@ -59,7 +59,7 @@ object WakeDecision {
         data class Request(val text: String) : Result
     }
 
-    fun decide(fullTranscript: String, audioSeconds: Float): Result {
+    fun decide(fullTranscript: String, audioSeconds: Float, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Result {
         val text = fullTranscript.trim()
         val words = text.split(Regex("\\s+")).count { it.isNotBlank() }
         if (words <= 2 && audioSeconds <= 3.4f) return Result.AskForRequest
@@ -67,6 +67,9 @@ object WakeDecision {
         return when {
             WakeGate.plausible(text) -> if (rest.isBlank()) Result.AskForRequest else Result.Request(rest)
             DeviceCommandParser.parse(rest) != null -> Result.Request(rest)
+            // "Hey Deep, what time is it": the Hindi speech model often garbles the wake words, but the
+            // wake check has already heard them, and what follows is unmistakably meant for an assistant.
+            QuickCommandParser.parse(rest, now).let { it != null && it !is QuickCommand.SmallTalk } -> Result.Request(rest)
             else -> Result.Ignore
         }
     }

@@ -11,6 +11,7 @@ import com.deepranjan.ai.core.llm.LlmRequest
 import com.deepranjan.ai.core.llm.LlmUnavailableException
 import com.deepranjan.ai.data.AppSettings
 import com.deepranjan.ai.data.MemoryMode
+import com.deepranjan.ai.core.speech.CommandVocabulary
 import com.deepranjan.ai.data.SettingsStore
 import com.deepranjan.ai.engine.LlamaEmbedder
 import com.deepranjan.ai.engine.LlamaModel
@@ -196,7 +197,7 @@ class AiRuntime(
         }
     }
 
-    fun cancelGeneration() { llm?.cancel(); stt?.cancel() }
+    fun cancelGeneration() { llm?.cancel(); stt?.abort() }
 
     // ------------------------------------------------------------------ speech recognition
 
@@ -243,19 +244,12 @@ class AiRuntime(
             return withStt(spokenLanguage(), "Listening", alone = false) { m, s ->
                 val spoken = onlySpeech(pcm)
                 // A speech model given noise "hears" words in it. Nobody spoke, so nothing was said.
-                if (spoken.isEmpty()) Transcription("", emptyList()) else m.transcribe(spoken, languageFor(m, s, sttId), threads(s), shortAudio = true)
+                if (spoken.isEmpty()) Transcription("", emptyList()) else m.transcribe(spoken, languageFor(m, s, sttId), threads(s), shortAudio = true, prompt = CommandVocabulary.PROMPT)
             }
         } finally { hearing = false }
     }
 
-    /** The part of [pcm] from the first to the last word, as the voice-activity model finds it; empty when there is no speech. */
-    private suspend fun onlySpeech(pcm: FloatArray): FloatArray {
-        val file = vadModel.takeIf { it.isFile } ?: return pcm
-        val parts = runCatching { VoiceActivity.segments(file, pcm) }.getOrNull() ?: return pcm
-        if (parts.isEmpty()) return FloatArray(0)
-        val margin = WhisperModel.SAMPLE_RATE / 4
-        return pcm.copyOfRange((parts.first().start - margin).coerceAtLeast(0), (parts.last().end + margin).coerceAtMost(pcm.size))
-    }
+    private suspend fun onlySpeech(pcm: FloatArray): FloatArray = VoiceActivity.speechOnly(vadModel, pcm) ?: pcm
 
     /** Preparation may fail (too hot, no memory); the request itself will then say why. Being cancelled is not a failure. */
     private suspend fun runCatchingWork(block: suspend () -> Unit) {

@@ -89,6 +89,55 @@ Everyday requests are done at once, in Hindi, English or a mix:
 
 The last three need **Allow phone actions** and an unlocked phone.
 
+Several at once work too: "टॉर्च जला दो और पाँच मिनट का टाइमर लगाओ", "call papa and set an alarm for 6 am",
+"कल बैंक जाना है और परसों 5 बजे Verma से मिलना है".
+
+**Work you dictate is saved at once.** A spoken task ("कल बैंक जाना है", "Friday ko supplier ka payment karna
+hai"), a meeting with its day or hour ("Sharma ji se kal 5 baje milna hai") and a fact ("याद रखना कि Verma Traders
+को 45 दिन का credit मिलता है") are understood by rules and saved immediately, in your own words. Anything said with
+doubt, a condition, a "should I", or in the past still goes to the AI model, which takes several seconds. If you
+prefer English titles written by the model for everything, switch off **Settings > Phone actions > Save what I
+dictate at once**.
+
+**Sums are answered at once and exactly**, spoken or typed, with lakh and crore understood:
+
+| Say | Answer |
+|---|---|
+| "45000 पर 18% जीएसटी कितना होगा" | GST 8,100, total 53,100 |
+| "53100 में से 18% जीएसटी निकालो" | 45,000 before tax, GST 8,100 |
+| "2 लाख का 15 प्रतिशत" / "what percent of 9000 is 450" | 30,000 / 5% |
+| "2500 पर 20% डिस्काउंट" | Discount 500, price 2,000 |
+| "800 में खरीदा 1000 में बेचा, मुनाफा कितना" | Profit 200: 25% on cost, 20% margin |
+| "5 लाख पर 12% ब्याज 2 साल" | Simple interest 1,20,000, total 6,20,000 |
+| "1250 गुणा 36", "डेढ़ लाख प्लस ढाई हज़ार", "90000 को 12 से भाग दो" | 45,000 / 1,52,500 / 7,500 |
+
+**What another app does is handed to that app.** Deepranjan AI itself stays offline; the other app uses
+its own internet. These need **Allow phone actions** and an unlocked phone.
+
+| Say | What happens |
+|---|---|
+| "play Kesariya" / "अरिजीत के गाने बजाओ" / "यूट्यूब पर हनुमान चालीसा चलाओ" / "भजन लगा दो" | Your music app, or YouTube, plays or searches it |
+| "book rapido" / "ola bulao" / "कैब बुला दो" | Opens Rapido, Ola or Uber (whichever is installed). You choose the place and press Book there |
+| "today top news" / "आज की खबरें सुनाओ" | Opens your news app, or today's top stories in the browser. It cannot read the news to you itself |
+| "आज सोने का भाव क्या है" / "weather today" / "india ka score" | Looked up in your browser, in your own words |
+| "Zomato से खाना मंगाओ" / "Amazon par order check karo" | Opens that app |
+| "nearest ATM" / "नज़दीकी पेट्रोल पंप कहाँ है" | Shown in your map app |
+| "wifi on karo" / "ब्लूटूथ चालू करो" / "hotspot on karo" | Puts that switch on screen; Android lets only you press it |
+| "फोटो खींचो" / "video record karo" | Opens the camera ready |
+
+**Writing** ("make a business plan for a second shop", "Verma को देरी के लिए पत्र लिखो", "meeting का agenda बना
+दो", "Diwali offer ka advertisement likho"): the AI model writes about one page. It appears on screen as it is
+written, which takes a minute or two on the phone, and is kept under Reports. Figures about your business that
+it does not know are left as "[fill in]"; read it before you use it.
+
+**Questions on any subject** (how GST credit works, a capital city, how to word a letter) are answered by the AI
+model from what it knows. It is a small model that runs on the phone: it takes several seconds, it can be wrong,
+and for anything that changes daily (prices, rates, news, weather) it says it cannot check.
+
+The Hindi speech model is weak on English words. It may write "टॉर्च" as "टॉर" or "अलार्म" as "अलार में"; the
+assistant knows these spellings. If a word is lost altogether it says so or asks, and you repeat it. What it
+heard is always shown in quotes on the sheet.
+
 - **The microphone is on only while the sheet is listening.** Nothing listens in between.
 - On a locked phone it asks you to unlock first. "Allow on the lock screen" changes that; with it
   on, anyone holding the phone can give it commands.
@@ -110,6 +159,7 @@ you do.
 | "Reply him that I will come at five" / "isko reply karo ki main 5 baje aaunga" | Writes the reply in the language of the message, shows it, reads it out and asks **"Send it?"** |
 | "Reply him" | Writes a short, non-committal reply itself and asks the same question |
 | "Reply to papa that ..." | Answers papa's latest message, not the newest one |
+| "Message papa that I will be late" / "पापा को मैसेज करो कि मैं लेट आऊँगा" / "Sharma ji ko SMS bhejo" | Opens the chat with that contact in WhatsApp (or your SMS app) with your words written. **You** press Send. Without the text it asks what to write |
 | "Mail Verma ji that the quotation will come on Friday" | Writes the email and opens it in your mail app, filled in. You press Send |
 
 When it asks "Send it?":
@@ -145,8 +195,8 @@ off, it answers by voice only and does not read or send messages.
   **your** voice in your rooms is something to try; if it mishears often, use the microphone
   button instead, which does not depend on the wake words.
 
-What it will not do: send a WhatsApp message to someone who has not just written to you (it can
-only answer a message whose notification is still on the phone), press Send on an email, or act
+What it will not do: press Send on a new message or an email (it writes them, you send them; only a
+reply to a message that has just arrived is sent by the assistant itself, after your yes), or act
 on anything it merely overheard.
 
 ## Daily Planner

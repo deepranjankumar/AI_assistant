@@ -46,7 +46,7 @@ fun OnboardingScreen(vm: AppViewModel) {
                 Text("• The AI models run on the phone itself. They are installed once from Settings > AI models, then no internet is needed.")
                 Text("• Screen text is English; spoken replies are Hindi. You can speak or type in Hindi, English or Hinglish.")
                 Text("• Meetings are recorded only when you start a recording, with a visible indicator.")
-                Text("• The assistant never sends messages, spends money or contacts anyone. It only manages your own records.")
+                Text("• Calls and messages are off until you switch on Phone actions in Settings. A reply is sent only after you have heard it and said yes. It never spends money.")
             }
             OutlinedTextField(name, { name = it }, label = { Text("What should I call you?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(nameHi, { nameHi = it }, label = { Text("Your name in Hindi (for speech)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)

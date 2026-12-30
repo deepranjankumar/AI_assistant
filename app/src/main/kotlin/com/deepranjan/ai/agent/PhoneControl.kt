@@ -30,6 +30,13 @@ interface PhoneControl {
     fun open(app: String): Boolean
     fun navigate(place: String): Boolean
     fun search(query: String): Boolean
+    /** Has a music app play [query] (anything when empty); [app] names one, or is empty for the phone's usual one. */
+    fun play(query: String, app: String): Boolean = false
+    /** Shows today's news in the phone's news app or browser. */
+    fun news(): Boolean = false
+    /** Puts the system's own switch for this on screen. */
+    fun panel(which: QuickCommand.Panel.Which): Boolean = false
+    fun camera(video: Boolean): Boolean = false
 }
 
 class AndroidPhoneControl(private val context: Context) : PhoneControl {
@@ -62,6 +69,34 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, to.coerceIn(0, max), AudioManager.FLAG_SHOW_UI); true
     }.getOrDefault(false)
 
+    private val musicPackages = mapOf("YouTube" to "com.google.android.youtube", "Spotify" to "com.spotify.music", "JioSaavn" to "com.jio.media.jiobeats", "Gaana" to "com.gaana", "Wynk Music" to "com.bsbportal.music")
+
+    override fun play(query: String, app: String): Boolean {
+        val pkg = musicPackages[app]
+        val onYouTube = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query.ifBlank { "songs" })))
+        // YouTube has no "play this" entry; its search is the nearest thing.
+        if (app == "YouTube") return start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, query.ifBlank { "songs" })) || start(onYouTube)
+        fun fromSearch() = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, query)
+        return (pkg != null && start(fromSearch().setPackage(pkg))) || start(fromSearch()) || (query.isNotBlank() && start(onYouTube))
+    }
+
+    override fun news(): Boolean {
+        val pm = context.packageManager
+        for (pkg in listOf("com.google.android.apps.magazines", "in.dailyhunt.app", "com.eterno", "com.nis.app")) pm.getLaunchIntentForPackage(pkg)?.let { if (start(it)) return true }
+        return start(Intent(Intent.ACTION_VIEW, Uri.parse("https://news.google.com/topstories?hl=hi&gl=IN&ceid=IN:hi")))
+    }
+
+    override fun panel(which: QuickCommand.Panel.Which) = when (which) {
+        QuickCommand.Panel.Which.WIFI -> start(Intent(android.provider.Settings.Panel.ACTION_WIFI)) || start(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+        QuickCommand.Panel.Which.INTERNET -> start(Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+        QuickCommand.Panel.Which.BLUETOOTH -> start(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+        QuickCommand.Panel.Which.LOCATION -> start(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        QuickCommand.Panel.Which.HOTSPOT -> start(Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings")) || start(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
+    }
+
+    override fun camera(video: Boolean) = start(Intent(if (video) android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA else android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+
     override fun media(key: QuickCommand.Media.Key) = runCatching {
         val code = when (key) {
             QuickCommand.Media.Key.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY
@@ -69,7 +104,10 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
             QuickCommand.Media.Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT
             QuickCommand.Media.Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
         }
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)); true
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        // "Play music" with nothing to resume: the key does nothing, so ask the music app to play something.
+        if (key == QuickCommand.Media.Key.PLAY) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (!audio.isMusicActive) play("", "") }, 1500)
+        true
     }.getOrDefault(false)
 
     /** Android lets an app open another app's screen only while it is on screen itself; otherwise it silently does nothing. */

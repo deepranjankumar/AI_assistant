@@ -45,7 +45,7 @@ class FastPathTest {
             "क्या तुम कल 5 बजे मीटिंग रख सकते हो", "Can you set a meeting at 5 when Sharma comes", "क्या मुझे नया warehouse लेना चाहिए",
             "kya mujhe yeh plan lena chahiye", "कल मुझे distributor से मिलना है", "GST return file kar diya", "याद रखना कि मुझे चाय पसंद है",
             "मैं एक नया warehouse किराये पर लेने की सोच रहा हूँ, क्या यह सही रहेगा", "What should I do first", "जो काम कल का है क्या वो आज में जोड़ दो", "hello", ""))
-            assertNull(said, FastPath.parse(said, now))
+            assertNull(said, FastPath.parse(said, now, dictation = false))
     }
 
     // ---------------------------------------------------------------- speaking while the answer is being written
@@ -67,5 +67,30 @@ class FastPathTest {
         assertEquals(listOf("अभी पूरा नहीं हुआ।"), s.update("अभी पूरा नहीं हुआ। अब")); assertTrue(s.started)
         // The model was cut off and its answer could not be read: what is left is nothing, not a repeat.
         assertNull(s.finish(""))
+    }
+
+    @Test fun dictatedWorkIsSavedAtOnceInTheUsersOwnWords() {
+        fun got(said: String) = FastPath.parse(said, now)
+        got("कल बैंक जाना है")!!.let { assertEquals(IntentType.ADD_TASK, it.type); assertEquals("बैंक जाना है", it.title); assertEquals(now.toLocalDate().plusDays(1), it.date) }
+        got("Friday ko supplier ka payment karna hai")!!.let { assertEquals(IntentType.ADD_TASK, it.type) }
+        got("I have to send the quotation by Friday")!!.let { assertEquals(IntentType.ADD_TASK, it.type) }
+        got("Sharma ji se kal 5 baje milna hai")!!.let { assertEquals(IntentType.ADD_MEETING, it.type); assertEquals("Sharma ji", it.person); assertEquals(LocalTime.of(17, 0), it.time) }
+        got("कल मुझे distributor से मिलना है")!!.let { assertEquals(IntentType.ADD_MEETING, it.type); assertEquals("distributor", it.person); assertEquals("Distributor से मिलना है", it.title) }
+        got("याद रखना कि Verma Traders को 45 दिन का credit मिलता है")!!.let { assertEquals(IntentType.ADD_MEMORY, it.type); assertEquals("Verma Traders को 45 दिन का credit मिलता है", it.title) }
+        got("Remember that Verma Traders gets 45 days credit")!!.let { assertEquals(IntentType.ADD_MEMORY, it.type); assertEquals("Verma Traders gets 45 days credit", it.title) }
+    }
+
+    @Test fun doubtAdviceThePastAndDescriptionsStillGoToTheModel() {
+        for (said in listOf("शायद कल बैंक जाना है", "कल बैंक जाना था", "मुझे बैंक जाना चाहिए", "आज मौसम सुहाना है", "कल का माल पुराना है", "GST return file kar diya hai", "bank jana hai ya nahi",
+            "Sharma ji se milna hai", "याद रखना", "कल बैंक मत जाना", "अगर Verma आए तो कल बैंक जाना है", "मैं सोच रहा हूँ कि कल बैंक जाना है"))
+            assertNull(said, FastPath.parse(said, now))
+        assertNull("switched off in Settings", FastPath.parse("कल बैंक जाना है", now, dictation = false))
+    }
+
+    @Test fun severalDictatedItemsInOneSentenceAreTakenApart() {
+        val split = com.deepranjan.ai.core.assistant.SeveralRequests::split
+        assertEquals(listOf("कल बैंक जाना है", "परसों 5 बजे Verma से मिलना है"), split("कल बैंक जाना है और परसों 5 बजे Verma से मिलना है", now, true))
+        assertNull("one task about two things", split("कल दूध और ब्रेड लाना है", now, true))
+        assertNull(split("कल बैंक जाना है और परसों 5 बजे Verma से मिलना है", now, false))
     }
 }

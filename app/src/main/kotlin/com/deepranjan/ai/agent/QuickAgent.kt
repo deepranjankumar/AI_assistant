@@ -44,7 +44,8 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
     private fun run(cmd: QuickCommand, s: AppSettings, now: LocalDateTime): AssistantReply {
         val name = s.planner.userName; val hi = s.planner.userNameHi
         // Opening other apps is acting on the phone; it follows the same switch as calls and messages.
-        if (cmd is QuickCommand.OpenApp || cmd is QuickCommand.Navigate || cmd is QuickCommand.WebSearch) {
+        if (cmd is QuickCommand.OpenApp || cmd is QuickCommand.Navigate || cmd is QuickCommand.WebSearch || cmd is QuickCommand.Play || cmd is QuickCommand.Ride || cmd is QuickCommand.News ||
+            cmd is QuickCommand.Panel || cmd is QuickCommand.Photo) {
             if (!s.phoneActions) return AssistantReply("Phone actions are switched off. Turn them on in Settings > Phone actions to let me open apps.", "$hi, फ़ोन एक्शन अभी बंद हैं। सेटिंग्स में चालू कीजिए।")
             if (phone.locked()) return AssistantReply("Unlock the phone first.", "$hi, पहले फ़ोन अनलॉक कीजिए।")
         }
@@ -79,6 +80,26 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
             }
             is QuickCommand.Navigate -> if (phone.navigate(cmd.place)) AssistantReply("Showing the way to ${cmd.place}.", "${cmd.place} का रास्ता दिखा रहा हूँ।", endsTurn = true) else notOnScreen("open the map", hi)
             is QuickCommand.WebSearch -> if (phone.search(cmd.query)) AssistantReply("Searching the web for \"${cmd.query}\" in your browser.", "ब्राउज़र में खोज रहा हूँ।", endsTurn = true) else notOnScreen("open the browser", hi)
+            is QuickCommand.Play -> {
+                val what = cmd.query.ifBlank { "music" } + if (cmd.app.isNotBlank()) " on ${cmd.app}" else ""
+                if (phone.play(cmd.query, cmd.app)) AssistantReply("Playing $what.", "${cmd.query.ifBlank { "गाना" }} चला रहा हूँ।", endsTurn = true)
+                else AssistantReply("I could not start $what. No music app on this phone took it, or the assistant is not on screen.", "$hi, यह गाना नहीं चला पाया।")
+            }
+            is QuickCommand.Ride -> {
+                val apps = phone.apps()
+                val app = (if (cmd.service.isNotBlank()) listOf(cmd.service) else listOf("Rapido", "Ola", "Uber", "Namma Yatri", "inDrive")).firstNotNullOfOrNull { AppNames.find(it, apps) }
+                    ?: return AssistantReply("I could not find ${cmd.service.ifBlank { "a ride app (Rapido, Ola or Uber)" }} on this phone.", "$hi, ${cmd.service.ifBlank { "कैब का ऐप" }} इस फ़ोन में नहीं मिला।")
+                if (phone.open(app)) AssistantReply("Opening $app. Choose where to go and confirm the ride there; I cannot press Book for you.", "$app खोल रहा हूँ। जगह चुनकर बुकिंग वहीं कन्फ़र्म कीजिए।", endsTurn = true)
+                else notOnScreen("open $app", hi)
+            }
+            QuickCommand.News -> if (phone.news()) AssistantReply("Opening today's news. It comes from the news app or the browser, over the internet.", "आज की ख़बरें खोल रहा हूँ।", endsTurn = true)
+                else notOnScreen("open the news", hi)
+            is QuickCommand.Panel -> {
+                val name = when (cmd.which) { QuickCommand.Panel.Which.WIFI -> "Wi-Fi"; QuickCommand.Panel.Which.BLUETOOTH -> "Bluetooth"; QuickCommand.Panel.Which.HOTSPOT -> "hotspot"
+                    QuickCommand.Panel.Which.INTERNET -> "mobile data"; QuickCommand.Panel.Which.LOCATION -> "location" }
+                if (phone.panel(cmd.which)) AssistantReply("Here is the $name switch. Android lets only you switch it.", "$name का स्विच खोल दिया है, आप बदल दीजिए।", endsTurn = true) else notOnScreen("open the $name settings", hi)
+            }
+            is QuickCommand.Photo -> if (phone.camera(cmd.video)) AssistantReply(if (cmd.video) "Camera is ready for video." else "Camera is ready.", "कैमरा खोल दिया।", endsTurn = true) else notOnScreen("open the camera", hi)
             is QuickCommand.SmallTalk -> when (cmd.kind) {
                 QuickCommand.SmallTalk.Kind.HELLO -> AssistantReply("Hello $name. What can I do for you?", HindiSpeech.greeting(now.toLocalTime(), hi) + " बताइए, क्या करूँ?")
                 QuickCommand.SmallTalk.Kind.THANKS -> AssistantReply("You are welcome.", "आपका स्वागत है $hi।", endsTurn = true)

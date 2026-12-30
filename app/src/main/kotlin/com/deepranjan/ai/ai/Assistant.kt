@@ -4,11 +4,14 @@ import com.deepranjan.ai.agent.DeviceAgent
 import com.deepranjan.ai.agent.QuickAgent
 import com.deepranjan.ai.core.device.DeviceTooHotException
 import com.deepranjan.ai.core.agent.WakePhrase
+import com.deepranjan.ai.core.assistant.Calculator
+import com.deepranjan.ai.core.assistant.Composer
 import com.deepranjan.ai.core.assistant.FastPath
 import com.deepranjan.ai.core.assistant.IntentInterpreter
 import com.deepranjan.ai.core.assistant.IntentType
 import com.deepranjan.ai.core.assistant.ParsedIntent
 import com.deepranjan.ai.core.assistant.RuleIntentParser
+import com.deepranjan.ai.core.assistant.SeveralRequests
 import com.deepranjan.ai.core.assistant.TextMatch
 import com.deepranjan.ai.core.decision.DecisionAnalysis
 import com.deepranjan.ai.core.llm.JsonTools
@@ -117,6 +120,20 @@ class Assistant(
         val nameHi = s.planner.userNameHi
         val source = if (viaVoice) Source.VOICE else Source.USER
 
+        // Several things in one sentence: "टॉर्च जला दो और पाँच मिनट का टाइमर लगाओ".
+        if (viaVoice && pending == null && agent?.hasPending != true && quick?.hasPending != true) SeveralRequests.split(said, now, s.instantDictation)?.let { parts ->
+            val done = ArrayList<AssistantReply>()
+            for (part in parts) {
+                val r = respond(part, viaVoice, now, null, {})
+                done += r
+                if (r.needsConfirmation) break          // its question comes first; what is left was not done, and is said
+            }
+            val left = parts.drop(done.size)
+            return done.last().copy(
+                text = done.joinToString("\n") { it.text } + if (left.isEmpty()) "" else "\n(Not done yet: ${left.joinToString("; ")})",
+                speechHi = done.joinToString(" ") { it.speechHi })
+        }
+
         // 0. Something to do on the phone itself (call, message, email), or the answer to a question about one.
         if (agent != null && (agent.hasPending || pending == null)) {
             agent.handle(said)?.let { return it }
@@ -124,6 +141,12 @@ class Assistant(
         if (quick != null && (quick.hasPending || (pending == null && agent?.hasPending != true))) {
             quick.handle(said, now)?.let { return it }
         }
+
+        // A sum: worked out exactly, at once, typed or spoken.
+        if (pending == null && agent?.hasPending != true && quick?.hasPending != true) Calculator.answer(said)?.let { return AssistantReply(it.text, it.speechHi) }
+
+        // Something to write: a plan, a letter, an agenda. The model writes it; it is shown as it grows and kept under Reports.
+        if (pending == null && agent?.hasPending != true && quick?.hasPending != true) Composer.kind(said)?.let { return compose(said, it, now, onPartial) }
 
         // 1. An open yes/no question from the previous turn.
         pending?.let { p ->
@@ -142,7 +165,7 @@ class Assistant(
 
         // 2. Understand the request: at once when a spoken request leaves no doubt, otherwise with the model
         //    when one is installed, by keywords when not. (Typed requests always get the model's English titles.)
-        val intent: ParsedIntent = (if (viaVoice) FastPath.parse(said, now) else null) ?: if (ai.llmAvailable()) {
+        val intent: ParsedIntent = (if (viaVoice) FastPath.parse(said, now, s.instantDictation) else null) ?: if (ai.llmAvailable()) {
             val out = ai.withLlm("Understanding") { llm ->
                 llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser(said, now))),
                     maxTokens = 160, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
@@ -192,7 +215,7 @@ class Assistant(
                 val fact = intent.title.ifBlank { said }
                 repo.addMemory(guessKind(fact), fact, source, confirmed = true, now = now)
                 runCatching { memory.indexPending() }
-                AssistantReply("Remembered: \"$fact\"" + if (!intent.fromModel) " (saved in your own words; no AI model was available to translate)." else ".",
+                AssistantReply("Remembered: \"$fact\"" + if (!intent.fromModel && !ai.llmAvailable()) " (saved in your own words; no AI model was available to translate)." else ".",
                     HindiSpeech.memorySaved(nameHi))
             }
             IntentType.ADD_GOAL -> {
@@ -337,6 +360,21 @@ class Assistant(
         // Whatever came after the last full stop. If the model was cut off before finishing, what it did say has been spoken.
         if (onSentence != null && sentences.started) sentences.finish(o?.str("speech_hi").orEmpty())?.let(onSentence)
         return AssistantReply(en, hi)
+    }
+
+    private suspend fun compose(said: String, kind: String, now: LocalDateTime, onPartial: (String) -> Unit): AssistantReply {
+        val s = settings.get()
+        if (!ai.llmAvailable()) throw LlmUnavailableException("Writing a $kind needs an AI model. Open Settings > AI models.")
+        val body = ai.withLlm("Writing") { llm ->
+            val (ctx, _) = contextFor(said, now, (llm.contextSize * 0.3).toInt(), llm::countTokens)
+            val acc = StringBuilder()
+            llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.composeSystem(s.planner.userName, now, ctx)), LlmMessage.user(said)), maxTokens = 650, temperature = 0.4f)) { piece ->
+                acc.append(piece); onPartial(acc.toString())
+            }.text.trim()
+        }
+        if (body.length < 40) return AssistantReply("I could not write that. Please say it again with a little more detail.", "${s.planner.userNameHi}, यह नहीं लिख पाया। थोड़ा और बताकर दोबारा कहिए।")
+        repo.saveReport(ReportType.DOCUMENT, now.toLocalDate(), said.trim().take(80), body, now = now)
+        return AssistantReply(body, "${s.planner.userNameHi}, लिख दिया है। स्क्रीन पर देखिए, यह रिपोर्ट्स में भी सेव है।", endsTurn = true)
     }
 
     private suspend fun decision(said: String, now: LocalDateTime): AssistantReply {

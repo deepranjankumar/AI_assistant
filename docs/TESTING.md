@@ -13,8 +13,11 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **91 passed**, 0 failed |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **47 passed**, 0 failed |
+| Core logic (`:core:test`) | Laptop | **111 passed**, 0 failed (1.4.0) |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **57 passed**, 0 failed (1.4.0) |
+| Spoken everyday requests through the real Hindi speech model and the rules (1.2.0) | Laptop | **20 of 20** recordings with an expected action understood; in 2 more the speech model lost the word "torch" after the wake words. Synthetic voices |
+| Real models, 1.3.0 | Laptop | With Gemma 4 E2B: **13 passed** (see "Version 1.3.0" below); 1 failed only because the memory-search model file was not in the test folder; 4 skipped (their audio was not in the test folder); 2 not run (time limit) |
+| The assistant by voice on Android 17 (1.2.0, debug build) | Emulator (Android 17.2, x86-64, hardware-accelerated) | **Worked**: see "Version 1.2.0 by voice" below |
 | Speech output parsing (`:engine:test`) | Laptop | **1 passed** |
 | Real models through the native bridge (`:engine:test` with models) | Laptop | 1.0.0: **15 passed**, 0 failed. 1.1.0: the 3 tests of streaming, interruption and spoken answers **passed** with Gemma 4 E2B; the other 14 were not repeated |
 | Android build: debug APK (arm64 + x86-64), release APK (arm64, signed) | Laptop | **Builds** |
@@ -263,6 +266,72 @@ text-to-speech (no Hindi voice there), speaker separation, model download inside
 judgement of speed or of the quality of what the models say (the stand-ins cannot understand
 commands).
 
+
+## Version 1.2.0 by voice, on an Android 17 emulator
+
+The debug build was installed on an Android 17.2 emulator with the real Hindi speech model, the wake-word
+model and the Hindi voice (no language model: everyday requests need none). Recorded sentences were played
+into the emulator's microphone, so the app's own recording, end-of-speech detection, voice check, speech
+recognition, rules, actions and speech output all ran. Voices were synthetic.
+
+| Checked | Result |
+|---|---|
+| Assistant button, first use | The sheet opened over the home screen and Android asked for the microphone |
+| "अभी कितने बजे हैं" | Heard correctly, answered "It is 8:05 PM", spoken, about 3 s after the last word (emulator speed, not the phone's) |
+| "पाँच मिनट का टाइमर लगाओ" | "Timer set for 5 minutes"; the clock app had the timer running |
+| "सुबह छह बजे का अलार्म लगा दो" | Heard as "…आलाम लगा दो"; Android reported the next alarm at 06:00 |
+| "टॉर्च जला दो" | Heard as "तो जला दो"; answered "Torch on" (the emulator has no lamp to look at) |
+| "कैमरा खोलो" | The camera app came to the front |
+| Listening on after an answer | "Anything else?" was shown, it listened, and closed by itself after silence |
+| "Hey Deep, अभी कितने बजे हैं", no touch | The sheet opened by itself, answered, listened on, closed |
+| "Hey Deep, call papa" with no such contact | The sheet opened and asked who that is |
+| Assistant button on a phone locked with a PIN | Android asked for the PIN; nothing listened before the unlock |
+| Crashes or freezes of the app during the session | None in the device log |
+
+What this found and what was changed: a recognition that had been abandoned (button pressed again) kept the
+next request waiting, and is now stopped; the speech model's spellings of "torch", "alarm", "खोलो" and "बजे"
+are now understood; an everyday request after "Hey Deep" was ignored when the wake words were garbled; "who
+is papa?" showed Yes / No buttons.
+
+Not checked there: a language model (open questions), messages (WhatsApp is not on the emulator), a real
+voice, a real room, speed, battery.
+
+## Version 1.3.0: instant dictation, sums, questions on any subject
+
+Checked on the laptop only. The emulator session above was not repeated for 1.3.0.
+
+| Checked | Result |
+|---|---|
+| Sums: percentages, GST on and inside an amount, discount, profit and margin, simple interest, arithmetic, numbers said as words with lakh and crore | 27 sums exact; 12 plans, orders and stories that contain numbers left alone |
+| Dictated tasks, meetings and facts understood by rules | 7 kinds saved in the user's words; 12 doubtful, conditional, past or descriptive sentences still go to the model |
+| Several dictated items in one sentence | Taken apart and each saved; "दूध और ब्रेड लाना है" stays one |
+| The same by voice, through the real Hindi speech model (synthetic voices) | 5 of 6 recordings: two GST sums, a percentage, a task, a meeting. In the sixth the speech model dropped the numbers of "बारह सौ पचास गुणा छत्तीस" |
+| Questions outside the saved records, Gemma 4 E2B and Qwen 3.5 2B | "Capital of Australia" answered; GST input tax credit explained (correctly by Gemma, poorly by Qwen); today's gold price declined without a figure; a personal fact that is not saved still admitted |
+
+The first version of the 1.2.0 chat instructions failed this: Gemma refused general knowledge ("no internet").
+The instructions were rewritten and the tests above are from the rewritten ones.
+
+Real-model tests with Gemma 4 E2B in this version: commands in three languages, saved answers and admitted
+unknowns, general questions, evening review, decision support, meeting report, message analysis and email, chat
+reply, spoken answer first, interrupted reading, streaming and cancellation, abandoned recognition, everyday
+requests by voice: passed.
+Not run: long meeting in a small context, language choice (they did not fit the time limit). Skipped for missing
+audio or model files: memory search, three speech-fixture tests, the wake-word set.
+
+## Version 1.4.0: other apps, writing, and a hint for the speech model
+
+| Checked | Where | Result |
+|---|---|---|
+| Music, rides, news, live facts, services, nearby places, Wi-Fi and similar switches, camera: 42 requests understood, 17 plans, stories and own records left alone | Laptop | Pass |
+| Requests to write something recognised (8) and told from tasks and the daily plan (8) | Laptop | Pass |
+| A business plan written by Gemma 4 E2B | Laptop | About one page in 37 s, with the asked headings, the saved 45-day credit fact used, "[fill in]" for money it did not know |
+| The speech model given a list of command words first ("vocabulary hint") | Laptop, 45 synthetic recordings | Lost first words came back ("दस मिनट बाद...", "बारह सौ पचास...", "हे डीप टॉर्च बंद करो"); "अलार्म", "कैमरा खोलो" written correctly. With the hint all 45 were understood. Without it, in 3 of the first 40 the needed word was lost and two reminders lost their time; the last 5 recordings were run only with the hint |
+| "आज की टॉप न्यूज़ सुनाओ", "आज सोने का भाव क्या है", "अरिजीत के गाने बजाओ", "रैपिडो बुक करो" by voice | Emulator, Android 17.2 | Browser on the news page; web search (Android asked which app to use); YouTube Music; "I could not find Rapido on this phone" (it is not installed there) |
+| The assistant button after an app update and after a restart | Emulator | Works after both. Once, after the emulator lost power without shutting down, Android did not start the assistant service until the next restart; Settings now says so |
+| Crashes of the app | Emulator | None |
+
+No model was fine-tuned: that needs a graphics card and recorded speech, and this laptop has neither. The
+vocabulary hint above is what was done instead, and it is measured.
 
 ## Not verified
 

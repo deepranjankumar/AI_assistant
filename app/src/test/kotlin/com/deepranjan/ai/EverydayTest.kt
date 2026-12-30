@@ -32,10 +32,14 @@ class EverydayTest {
             override fun media(key: QuickCommand.Media.Key) = did.add("media $key")
             override fun alarm(hour: Int, minute: Int) = did.add("alarm $hour:$minute")
             override fun timer(seconds: Int) = did.add("timer $seconds")
-            override fun apps() = listOf("WhatsApp", "Camera")
+            override fun apps() = listOf("WhatsApp", "Camera", "Rapido")
             override fun open(app: String) = did.add("open $app")
             override fun navigate(place: String) = did.add("navigate $place")
             override fun search(query: String) = did.add("search $query")
+            override fun play(query: String, app: String) = did.add("play $query|$app")
+            override fun news() = did.add("news")
+            override fun panel(which: QuickCommand.Panel.Which) = did.add("panel $which")
+            override fun camera(video: Boolean) = did.add("camera $video")
         }
     }
     @After fun restore() { graph.quickAgent.phone = real; graph.deviceAgent.locked = { false } }
@@ -47,6 +51,27 @@ class EverydayTest {
         say("टॉर्च जला दो"); say("सुबह 6 बजे का अलार्म लगा दो"); say("5 मिनट का टाइमर लगाओ")
         assertEquals(listOf("torch true", "alarm 6:0", "timer 300"), did)
         assertTrue("nothing became a task", runBlocking { graph.repo.allTasks().isEmpty() && graph.repo.allReminders().isEmpty() })
+    }
+
+    @Test fun sumsAreAnsweredAtOnceAndSeveralDictatedItemsAreAllSaved() = runBlocking<Unit> {
+        assertEquals("GST at 18% on 45,000 is 8,100. Total 53,100.", say("पैंतालीस हज़ार पर अठारह प्रतिशत जीएसटी कितना होगा").text)
+        assertEquals("typed too", "15% of 2,00,000 is 30,000.", graph.assistant.handle("2 lakh ka 15 percent", viaVoice = false, now = NOW).text)
+        assertTrue("a sum is not a task", graph.repo.allTasks().isEmpty())
+        val r = say("कल बैंक जाना है और परसों 5 बजे Verma से मिलना है")
+        assertEquals(listOf("बैंक जाना है"), graph.repo.allTasks().map { it.title })
+        assertEquals(1, graph.repo.allMeetings().size)
+        assertTrue(r.text, r.text.lines().size == 2)
+        // A plan that contains numbers stays a plan.
+        say("Friday ko Gupta ko 18 percent GST ka bill bhejna hai"); assertEquals(2, graph.repo.allTasks().size)
+    }
+
+    @Test fun musicARideTheNewsAndLiveFactsGoToTheAppThatDoesThem() = runBlocking<Unit> {
+        assertTrue("off until phone actions are allowed", say("book rapido").text.contains("switched off")); assertTrue(did.isEmpty())
+        graph.settings.update { it.copy(phoneActions = true) }
+        assertTrue(say("रैपिडो बुक करो").text.contains("confirm the ride there")); say("ola bulao").let { assertTrue(it.text, it.text.contains("could not find Ola")) }
+        say("अरिजीत के गाने बजाओ"); say("आज की टॉप न्यूज़"); say("आज सोने का भाव क्या है"); say("wifi on karo"); say("फोटो खींचो")
+        assertEquals(listOf("open Rapido", "play अरिजीत|", "news", "search आज सोने का भाव क्या है", "panel WIFI", "camera false"), did)
+        isLocked = true; did.clear(); assertTrue(say("book rapido").text.contains("Unlock")); assertTrue(did.isEmpty())
     }
 
     @Test fun whenIsAskedAndTheAnswerCompletesTheRequest() {

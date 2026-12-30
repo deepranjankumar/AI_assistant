@@ -1,6 +1,7 @@
 package com.deepranjan.ai.core
 
 import com.deepranjan.ai.core.agent.AppNames
+import com.deepranjan.ai.core.agent.DeviceCommand
 import com.deepranjan.ai.core.agent.QuickCommand
 import com.deepranjan.ai.core.agent.QuickCommand.*
 import com.deepranjan.ai.core.agent.QuickCommandParser
@@ -40,12 +41,61 @@ class QuickCommandTest {
         "thank you" to SmallTalk(SmallTalk.Kind.THANKS), "धन्यवाद" to SmallTalk(SmallTalk.Kind.THANKS), "नमस्ते" to SmallTalk(SmallTalk.Kind.HELLO), "तुम कौन हो" to SmallTalk(SmallTalk.Kind.WHO), "बस" to SmallTalk(SmallTalk.Kind.BYE)
     )
 
+    /** Spellings the Hindi speech model produced for the test recordings (engine test "everydayRequests..."). */
+    @Test fun requestsAreUnderstoodAsTheSpeechModelWritesThem() = check(
+        "टॉर जला दो" to Torch(true), "तौर जला दो" to Torch(true), "तो जला दो" to Torch(true), "टॉच बंद करो" to Torch(false), "जला दो" to Torch(true), "बुझा दो" to Torch(false),
+        "सुबह छह बजे का लार में लगा दो" to Alarm(LocalTime.of(6, 0)), "सुबह छह बजे का आलाम लगा दो" to Alarm(LocalTime.of(6, 0)), "कलार में लगा तो" to Alarm(null), "अलाम लगा दो" to Alarm(null), "अलार में लगा तो" to Alarm(null),
+        "कैमरा खोला" to OpenApp("कैमरा"), "पांच मिनट का टाइमर लगा" to Timer(300), "अभी कितने बचे हैं" to TellTime,
+        // Ordinary sentences with the same sounds are left alone.
+        "तोड़ दो" to null, "उस तौर पर बात करो" to null, "आलम का फ़ोन आया था" to null, "आलम को बोल दो" to null, "कितने बचे हैं" to null, "दिया जला दो और पूजा करो" to null, "alarm company ka bill aaya" to null
+    )
+
+    @Test fun whatAnotherAppDoesIsHandedToIt() = check(
+        "play music" to Media(Media.Key.PLAY), "कोई गाना सुनाओ" to Media(Media.Key.PLAY), "play Kesariya" to Play("Kesariya"), "play arijit singh songs on youtube" to Play("arijit singh", "YouTube"),
+        "अरिजीत के गाने बजाओ" to Play("अरिजीत"), "यूट्यूब पर हनुमान चालीसा चलाओ" to Play("हनुमान चालीसा", "YouTube"), "भजन लगा दो" to Play("भजन"), "spotify par kishore kumar chalao" to Play("kishore kumar", "Spotify"),
+        "book rapido" to Ride("Rapido"), "रैपिडो बुक करो" to Ride("Rapido"), "ola bulao" to Ride("Ola"), "उबर बुक कर दो" to Ride("Uber"), "कैब बुला दो" to Ride(""), "auto book karo" to Ride(""), "book a cab" to Ride(""),
+        "today top news" to News, "आज की टॉप न्यूज़" to News, "ताज़ा खबरें सुनाओ" to News, "news dikhao" to News, "आज के समाचार" to News,
+        "आज मौसम कैसा है" to WebSearch("आज मौसम कैसा है"), "weather today" to WebSearch("weather today"), "आज सोने का भाव क्या है" to WebSearch("आज सोने का भाव क्या है"),
+        "petrol ka rate kya hai" to WebSearch("petrol ka rate kya hai"), "india ka score kya hai" to WebSearch("india ka score kya hai"), "क्रिकेट स्कोर बताओ" to WebSearch("क्रिकेट स्कोर बताओ"),
+        "zomato se khana mangao" to OpenApp("Zomato"), "ज़ोमैटो से खाना मंगाओ" to OpenApp("Zomato"), "open amazon" to OpenApp("Amazon"), "amazon par order check karo" to OpenApp("Amazon"), "swiggy kholo" to OpenApp("Swiggy"),
+        "wifi on karo" to Panel(Panel.Which.WIFI), "ब्लूटूथ चालू करो" to Panel(Panel.Which.BLUETOOTH), "hotspot on karo" to Panel(Panel.Which.HOTSPOT), "open wifi settings" to Panel(Panel.Which.WIFI),
+        "फोटो खींचो" to Photo(false), "take a selfie" to Photo(false), "video record karo" to Photo(true),
+        "nearest ATM" to Navigate("ATM near me"), "नज़दीकी पेट्रोल पंप कहाँ है" to Navigate("पेट्रोल पंप near me"), "petrol pump near me" to Navigate("petrol pump near me"), "पास में कोई होटल दिखाओ" to Navigate("होटल near me")
+    )
+
+    @Test fun plansStoriesAndOwnRecordsAreNotHandedToOtherApps() = check(
+        "कल सुबह 6 बजे कैब बुक करनी है" to null, "मुझे नई bike चाहिए" to null, "Amazon से 5000 का order आया" to null, "Verma का rate क्या है" to null, "गाड़ी चलाओ" to null, "AC चला दो" to null,
+        "Remind me to book a cab at 5" to null, "ola ka payment karna hai" to null, "मेरे पास 5 लाख हैं" to null, "yeh photo Verma ko bhejo" to null, "rapido cancel karo" to null,
+        "news channel wale ko call karna hai" to null, "share market me paisa lagana hai" to null, "play store kholo" to OpenApp("play store"), "मीटिंग की खबर Verma को दे दो" to null,
+        "mera gold loan kitna hai" to null, "bank ki meeting ka score card bhejna hai" to null
+    )
+
     @Test fun workAndQuestionsAreNotTakenForEverydayRequests() = check(
         "Remind me to call the bank at 4 pm" to null, "कल मुझे distributor से मिलना है" to null, "आज क्या काम हैं" to null, "मीटिंग कितने बजे है" to null, "What time is my meeting" to null,
         "Verma Traders ko kitne din ka credit milta hai" to null, "नई बैटरी खरीदनी है" to null, "दुकान का शटर कल खोलना है" to null, "open a new branch in Patna next year" to null,
         "call papa" to null, "Friday ko 6 baje ka alarm lagao" to null, "मुझे याद दिलाना कि टॉर्च खरीदनी है" to null, "timer company ka payment karna hai" to null,
         "stop payment of Gupta" to null, "google ads ka budget badhana hai" to null, "Sharma ji ki awaz kam aa rahi thi" to null, "रास्ता बंद है इसलिए delivery late होगी" to null
     )
+
+    @Test fun newMessagesAreToldFromTalkAboutMessages() {
+        fun m(who: String, text: String = "", sms: Boolean = false) = DeviceCommand.Message(who, text, sms)
+        for ((said, want) in listOf(
+            "message papa that I will be late" to m("papa", "I will be late"), "send a WhatsApp message to Verma ji that the truck has left" to m("Verma ji", "the truck has left"),
+            "send papa a message that I reached" to m("papa", "I reached"), "text Rakesh I am on the way" to m("Rakesh", "I am on the way", true), "WhatsApp Sharma ji the rate card is ready" to m("Sharma ji", "the rate card is ready"),
+            "papa ko message karo ki main kal aaunga" to m("papa", "main kal aaunga"), "वर्मा जी को व्हाट्सऐप करो कि माल पहुँच गया" to m("वर्मा जी", "माल पहुँच गया"), "राकेश को मैसेज भेज दो" to m("राकेश"),
+            "papa ko message karna hai" to null, "kal papa ko message karo" to null, "papa ka message aaya kya" to null, "open whatsapp" to null, "व्हाट्सऐप खोलो" to null, "whatsapp band karo" to null,
+            "Remind me to message papa at 5" to null, "whatsapp par order aaya hai" to null, "read my last message" to DeviceCommand.ReadLastMessage, "message group me bhejna hai" to null, "I got a message from Rakesh about payment" to null))
+            assertEquals(said, want, com.deepranjan.ai.core.agent.DeviceCommandParser.parse(said))
+    }
+
+    @Test fun severalRequestsAreSplitOnlyWhenEveryPartIsOne() {
+        fun split(s: String) = com.deepranjan.ai.core.assistant.SeveralRequests.split(s, now)
+        assertEquals(listOf("टॉर्च जला दो", "पाँच मिनट का टाइमर लगाओ"), split("टॉर्च जला दो और पाँच मिनट का टाइमर लगाओ"))
+        assertEquals("the call comes last", listOf("set an alarm for 6 am", "call papa"), split("call papa and set an alarm for 6 am"))
+        assertEquals(3, split("torch on karo aur volume kam karo aur camera kholo")?.size)
+        for (s in listOf("दूध और ब्रेड लाने की याद दिलाना शाम 5 बजे", "papa aur mummy ko call karo", "message papa that turn off the torch and open the camera", "search for torch on and call papa", "Meet Verma and Gupta tomorrow at 5", "Remind me at 5 pm to call Gupta and Verma", "open whatsapp and call papa"))
+            assertNull(s, split(s))
+    }
 
     @Test fun relativeTimesAreCountedFromNow() {
         for ((said, at) in listOf("दस मिनट बाद मुझे दवा लेने की याद दिलाना" to "08:10", "remind me in 20 minutes to check the oven" to "08:20", "आधे घंटे बाद पापा को कॉल करने की याद दिला दो" to "08:30",
@@ -61,6 +111,8 @@ class QuickCommandTest {
         // A length of time that is not "from now" is not a point in time.
         assertNull(DateTimeParser.parse("meeting 2 घंटे चली", now).time)
         assertEquals(LocalTime.of(16, 20), DateTimeParser.parse("4 बजकर 20 मिनट", now).time)
+        assertEquals("as the speech model writes it", LocalTime.of(7, 0), DateTimeParser.parse("सुबह सात बचे", now).time)
+        assertNull("how many are left is not a time", DateTimeParser.parse("सात बचे हैं", now).time)
     }
 
     @Test fun appsAreFoundHoweverTheSpeechModelSpellsThem() {
