@@ -7,6 +7,7 @@ import com.deepranjan.ai.core.agent.WakePhrase
 import com.deepranjan.ai.core.assistant.Calculator
 import com.deepranjan.ai.core.assistant.Composer
 import com.deepranjan.ai.core.assistant.FastPath
+import com.deepranjan.ai.core.assistant.LongSpeech
 import com.deepranjan.ai.core.assistant.IntentInterpreter
 import com.deepranjan.ai.core.assistant.IntentType
 import com.deepranjan.ai.core.assistant.ParsedIntent
@@ -88,6 +89,8 @@ class Assistant(
         data class CompleteTask(val task: Task) : Pending
     }
     private var pending: Pending? = null
+    /** A long speech is being dealt with part by part; its parts are not taken apart again. */
+    private var inParts = false
 
     private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
@@ -121,13 +124,17 @@ class Assistant(
         val source = if (viaVoice) Source.VOICE else Source.USER
 
         // Several things in one sentence: "टॉर्च जला दो और पाँच मिनट का टाइमर लगाओ".
-        if (viaVoice && pending == null && agent?.hasPending != true && quick?.hasPending != true) SeveralRequests.split(said, now, s.instantDictation)?.let { parts ->
+        if (viaVoice && pending == null && agent?.hasPending != true && quick?.hasPending != true) (SeveralRequests.split(said, now, s.instantDictation) ?: LongSpeech.clauses(said, now).takeIf { !inParts })?.let { parts ->
             val done = ArrayList<AssistantReply>()
-            for (part in parts) {
-                val r = respond(part, viaVoice, now, null, {})
-                done += r
-                if (r.needsConfirmation) break          // its question comes first; what is left was not done, and is said
-            }
+            val outer = inParts
+            inParts = true
+            try {
+                for (part in parts) {
+                    val r = respond(part, viaVoice, now, null, {})
+                    done += r
+                    if (r.needsConfirmation) break          // its question comes first; what is left was not done, and is said
+                }
+            } finally { inParts = outer }
             val left = parts.drop(done.size)
             return done.last().copy(
                 text = done.joinToString("\n") { it.text } + if (left.isEmpty()) "" else "\n(Not done yet: ${left.joinToString("; ")})",
@@ -224,7 +231,8 @@ class Assistant(
             }
             IntentType.COMPLETE_TASK -> completeTask(said, intent, now, nameHi)
             IntentType.QUERY -> agendaAnswer(said, now, nameHi) ?: grounded(said, now, onSentence, onPartial)
-            IntentType.DECISION_SUPPORT -> decision(said, now)
+            // Asked by voice, advice is spoken point by point; the long written analysis is for typed requests.
+            IntentType.DECISION_SUPPORT -> if (onSentence != null) grounded(said, now, onSentence, onPartial, advice = true) else decision(said, now)
             IntentType.CHAT -> grounded(said, now, onSentence, onPartial)
         }
     }
@@ -338,7 +346,8 @@ class Assistant(
     }
 
     /** An answer built only from the user's saved records, in English for the screen and Hindi for speech. */
-    private suspend fun grounded(said: String, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit): AssistantReply {
+    /** @param advice asked by voice for advice or an analysis: it is said, point by point, instead of being written as a report. */
+    private suspend fun grounded(said: String, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit, advice: Boolean = false): AssistantReply {
         val sentences = SentenceStream()
         val s = settings.get()
         if (!ai.llmAvailable()) throw LlmUnavailableException(
@@ -346,19 +355,23 @@ class Assistant(
         val out = ai.withLlm("Thinking") { llm ->
             val (ctx, _) = contextFor(said, now, (llm.contextSize * 0.45).toInt(), llm::countTokens)
             val acc = StringBuilder()
-            llm.generate(LlmRequest(
-                listOf(LlmMessage.system(Prompts.chatSystem(s.planner.userName, s.planner.userNameHi, now, ctx)), LlmMessage.user(said)),
-                maxTokens = 420, temperature = 0.3f, jsonSchema = if (onSentence != null) Prompts.spokenReplySchema else Prompts.replySchema)) { piece ->
+            // Asked by voice: only the spoken Hindi answer is written. The English text for the screen would double the wait.
+            val voice = onSentence != null
+            val system = if (voice) Prompts.voiceSystem(s.planner.userName, s.planner.userNameHi, now, ctx, advice) else Prompts.chatSystem(s.planner.userName, s.planner.userNameHi, now, ctx)
+            llm.generate(LlmRequest(listOf(LlmMessage.system(system), LlmMessage.user(said)),
+                maxTokens = if (voice) (if (advice) 520 else 400) else 420, temperature = 0.3f, jsonSchema = if (voice) Prompts.voiceReplySchema else Prompts.replySchema)) { piece ->
                 acc.append(piece)
                 if (onSentence != null) JsonTools.partialString(acc.toString(), "speech_hi")?.let { sentences.update(it).forEach(onSentence) }
-                JsonTools.partialString(acc.toString(), "display_en")?.let(onPartial)
+                JsonTools.partialString(acc.toString(), if (voice) "speech_hi" else "display_en")?.let(onPartial)
             }.text
         }
         val o = JsonTools.firstObject(out)
-        val en = o?.str("display_en").orEmpty().ifBlank { "I could not produce an answer. Please try rephrasing." }
-        val hi = o?.str("speech_hi").orEmpty().ifBlank { HindiSpeech.notFound(s.planner.userNameHi) }
-        // Whatever came after the last full stop. If the model was cut off before finishing, what it did say has been spoken.
-        if (onSentence != null && sentences.started) sentences.finish(o?.str("speech_hi").orEmpty())?.let(onSentence)
+        // If the model ran out of room before closing its answer, what it did write is still the answer: all of it is said.
+        val said2 = o?.str("speech_hi").orEmpty().ifBlank { JsonTools.partialString(out, "speech_hi").orEmpty() }
+        val en = o?.str("display_en").orEmpty().ifBlank { said2 }.ifBlank { "I could not produce an answer. Please try rephrasing." }
+        val hi = said2.ifBlank { HindiSpeech.notFound(s.planner.userNameHi) }
+        // Whatever came after the last full stop.
+        if (onSentence != null && sentences.started) sentences.finish(said2)?.let(onSentence)
         return AssistantReply(en, hi)
     }
 

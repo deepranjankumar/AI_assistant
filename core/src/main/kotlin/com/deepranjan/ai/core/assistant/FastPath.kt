@@ -30,7 +30,15 @@ object FastPath {
     /** @param dictation also understand dictated tasks, meetings and facts; they keep the user's own words as their title. */
     fun parse(said: String, now: LocalDateTime, dictation: Boolean = true): ParsedIntent? {
         val text = said.trim()
-        if (text.isEmpty() || text.split(Regex("\\s+")).size > MAX_WORDS) return null
+        val count = text.split(Regex("\\s+")).size
+        if (text.isEmpty() || count > MAX_LONG_WORDS) return null
+        // A long speech: the rules for short sentences are not safe on it. A long question, or a request for advice
+        // or analysis, goes whole to the model to be answered; anything else is taken apart elsewhere (LongSpeech).
+        if (count > MAX_WORDS) return if (!dictation) null else when {
+            weigh.containsMatchIn(text) -> RuleIntentParser.parse(text, now).copy(type = IntentType.DECISION_SUPPORT)
+            question.containsMatchIn(text) || explain.containsMatchIn(text) -> RuleIntentParser.parse(text, now).copy(type = IntentType.QUERY)
+            else -> null
+        }
         if (remind.containsMatchIn(text)) return reminder(text, now)
         // "What do I have today": here "do" is English grammar, not the Hindi "do" (give / two).
         val checked = text.replace(Regex("\\b(do|does|did) (i|we|you)\\b", RegexOption.IGNORE_CASE), "")
@@ -44,7 +52,8 @@ object FastPath {
     /** "GST क्या होता है समझाओ", "tell me about ...", "why ...": something to explain, on any subject. */
     private val explain = words("why", "how", "explain", "tell me", "meaning", "difference", "क्यों", "कैसे", "समझाओ", "समझाइए", "बताओ", "बताइए", "मतलब", "फर्क", "फ़र्क", "अंतर", "kyon", "kyun", "kaise", "samjhao", "batao", "bataiye", "matlab", "fark")
     private val finished = words("done", "completed", "finished", "ho gaya", "ho gayi", "kar diya", "kar liya", "हो गया", "हो गई", "कर दिया", "कर लिया", "पूरा हो गया")
-    private val weigh = words("should i", "what do you think", "good idea", "evaluate", "सही रहेगा", "ठीक रहेगा", "sahi rahega", "theek rahega", "thik rahega", "क्या मुझे", "kya mujhe", "चाहिए या नहीं", "chahiye ya nahi")
+    private val weigh = words("should i", "what do you think", "good idea", "evaluate", "सही रहेगा", "ठीक रहेगा", "sahi rahega", "theek rahega", "thik rahega", "क्या मुझे", "kya mujhe", "चाहिए या नहीं", "chahiye ya nahi",
+        "analysis", "analyse", "analyze", "विश्लेषण", "एनालिसिस", "एनालाइज\\S*", "राय", "सलाह", "सुझाव", "advice", "suggest\\S*", "क्या करूँ", "क्या करूं", "क्या करना चाहिए", "kya karu", "kya karun", "kya karna chahiye")
     private val negated = words("नहीं", "nahi", "nahin", "not", "मत", "mat", "never", "कभी नहीं", "no")
 
     /**
@@ -120,4 +129,5 @@ object FastPath {
     }
 
     private const val MAX_WORDS = 16
+    private const val MAX_LONG_WORDS = 160
 }

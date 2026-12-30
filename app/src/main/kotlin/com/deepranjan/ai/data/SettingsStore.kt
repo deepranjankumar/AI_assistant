@@ -59,6 +59,8 @@ data class AppSettings(
     val wakeWord: Boolean = false,
     /** Spoken tasks, meetings and facts in the usual wording are saved at once, in the user's own words, without waiting for the language model. */
     val instantDictation: Boolean = true,
+    /** Use the phone's own on-device speech recognition for spoken requests when the phone has it. */
+    val phoneSpeech: Boolean = true,
     /** After an answer, listen a few seconds more for the next request. */
     val followUps: Boolean = true,
     /** Let the assistant sheet work on a locked phone without unlocking first. */
@@ -120,6 +122,7 @@ class SettingsStore(private val context: Context) {
         val wakeWord = booleanPreferencesKey("wakeWord")
         val askBeforeCalling = booleanPreferencesKey("askBeforeCalling")
         val followUps = booleanPreferencesKey("followUps")
+        val phoneSpeech = booleanPreferencesKey("phoneSpeech")
         val instantDictation = booleanPreferencesKey("instantDictation")
         val assistWhenLocked = booleanPreferencesKey("assistWhenLocked")
         val messageApps = stringPreferencesKey("messageApps")
@@ -172,6 +175,7 @@ class SettingsStore(private val context: Context) {
             wakeWord = p[K.wakeWord] ?: d.wakeWord,
             askBeforeCalling = p[K.askBeforeCalling] ?: d.askBeforeCalling,
             followUps = p[K.followUps] ?: d.followUps,
+            phoneSpeech = p[K.phoneSpeech] ?: d.phoneSpeech,
             instantDictation = p[K.instantDictation] ?: d.instantDictation,
             assistWhenLocked = p[K.assistWhenLocked] ?: d.assistWhenLocked,
             messageApps = p[K.messageApps] ?: d.messageApps,
@@ -218,6 +222,7 @@ class SettingsStore(private val context: Context) {
             p[K.wakeWord] = s.wakeWord
             p[K.askBeforeCalling] = s.askBeforeCalling
             p[K.followUps] = s.followUps
+            p[K.phoneSpeech] = s.phoneSpeech
             p[K.instantDictation] = s.instantDictation
             p[K.assistWhenLocked] = s.assistWhenLocked
             p[K.messageApps] = s.messageApps

@@ -13,8 +13,8 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **112 passed**, 0 failed (1.5.0) |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **57 passed**, 0 failed (1.5.0) |
+| Core logic (`:core:test`) | Laptop | **114 passed**, 0 failed (1.7.0) |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **57 passed**, 0 failed (1.7.0) |
 | Spoken everyday requests through the real Hindi speech model and the rules (1.2.0) | Laptop | **20 of 20** recordings with an expected action understood; in 2 more the speech model lost the word "torch" after the wake words. Synthetic voices |
 | Real models, 1.3.0 | Laptop | With Gemma 4 E2B: **13 passed** (see "Version 1.3.0" below); 1 failed only because the memory-search model file was not in the test folder; 4 skipped (their audio was not in the test folder); 2 not run (time limit) |
 | The assistant by voice on Android 17 (1.2.0, debug build) | Emulator (Android 17.2, x86-64, hardware-accelerated) | **Worked**: see "Version 1.2.0 by voice" below |
@@ -346,6 +346,60 @@ MODEL_SELECTION.md): Whisper small needed 5.6 s for every request; the streaming
 | Core logic / Android layer | Laptop | 112 / 57 pass |
 
 Not checked: the phone itself. The speeds are estimates from laptop cores of similar strength.
+
+## Version 1.5.1: English requests, patient listening, answers not cut off
+
+Reported from the phone on 1.5.0: fast, but it did not take the whole sentence, and "play songs in youtube" got
+no response. Cause: the streaming model knows Hindi only and wrote English as nonsense ("प्लेस आदमी सहन यूट्यूब").
+
+| Checked | Where | Result |
+|---|---|---|
+| English sentences through the streaming Hindi model | Laptop | Nonsense for all of them: confirmed as the cause |
+| Whisper tiny choosing between Hindi and English and writing the English, 22 recordings | Laptop, two phone-like cores | 1.2 s each. Language right for 17 of 20; "play songs in youtube" written as "Play songs on YouTube". The English recordings were made with a Hindi voice, so this is a rough test |
+| An Indian-English streaming model (Akshatkasera007, 71 MB) as an alternative | Laptop | Not better on the same recordings ("PLAY CELLS IN U"); not adopted |
+| "play songs in youtube" in English, and "अभी कितने बजे हैं", by voice in the app | Emulator, Android 17.2 | YouTube opened; the time was answered; no crash |
+| Complete requests told from fragments and from nonsense; repeated sentences from the small model removed | Laptop | Pass |
+| Core logic / Android layer | Laptop | 113 / 57 pass |
+
+A fault made while writing this version (the sheet stopped listening at once) was found on the emulator and fixed
+before release. Not checked: real English speech with an Indian accent, and the phone itself.
+
+## Version 1.6.0: the phone's own speech recognition, with the words shown while speaking
+
+| Checked | Where | Result |
+|---|---|---|
+| The request reaches Android's on-device recogniser for hi-IN | Emulator, Android 17.2 | Accepted ("Offline recognizer - start listening") |
+| When that gives no result, the app's own models take over in the same turn | Emulator | "अभी कितने बजे हैं" answered; a 17-word Hindi sentence written complete; no crash |
+| Core logic / Android layer | Laptop | 113 / 57 pass |
+
+**Not checked, and only the phone can show it:** whether the phone has Hindi for on-device recognition, how well it
+writes real speech, and whether the words appear while speaking. The emulator has no Hindi language pack.
+
+## Version 1.6.1: spoken questions get a spoken answer only
+
+| Checked | Where | Result |
+|---|---|---|
+| Spoken-only answers from Gemma 4 E2B: a saved fact, a general question, an unknown number, today's gold price | Laptop | Right, 24 to 55 tokens each; nothing invented |
+| The same on two phone-like cores | Laptop | First sentence ready after 4 to 7 s, whole answer 8 to 10 s |
+| Gemma 3 1B as a faster model | Laptop, two phone-like cores | 1.5 times faster, but failed three of four answer tests; not adopted |
+| Core logic / Android layer | Laptop | 113 / 57 pass |
+
+## Version 1.7.0: long speech
+
+Reported from the phone (still on 1.5.0): long sentences were skipped, analysis did not happen, answers came half.
+In 1.5.0 a pause of 0.9 s ended the recording, a sentence of more than 16 words went to the model's slow
+classifying step, and a spoken answer was limited to three short sentences.
+
+| Checked | Where | Result |
+|---|---|---|
+| Recording: a pause ends it after 1.4 s, after 2 s once the speaker has talked for four seconds; only a short finished order ends it early | Laptop | Pass |
+| A 25-word speech with three things to do is taken apart into its three parts | Laptop | Pass |
+| A long question and a long request for advice go whole to the model | Laptop | Pass |
+| Gemma 4 E2B, a 30-word question about GST input credit | Laptop | Four finished Hindi sentences, 106 tokens |
+| Gemma 4 E2B, a 35-word request for advice on giving a customer 60 days of credit | Laptop | Used the saved 45-day fact, named what to weigh, gave a suggestion; finished sentences. The first instructions made it answer only "not saved"; they were corrected |
+| Core logic / Android layer | Laptop | 114 / 57 pass |
+
+Not checked: on the phone, and with real long speech (the recordings are synthetic and have no pauses).
 
 ## Not verified
 

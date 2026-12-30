@@ -19,6 +19,8 @@ import com.deepranjan.ai.engine.Transcription
 import com.deepranjan.ai.engine.VoiceActivity
 import com.deepranjan.ai.core.meeting.TranscriptSegment
 import com.deepranjan.ai.core.speech.ChunkPlanner
+import com.deepranjan.ai.core.assistant.CommandRules
+import com.deepranjan.ai.core.assistant.EnglishCheck
 import com.deepranjan.ai.engine.WhisperModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -253,12 +255,28 @@ class AiRuntime(
         }
     }
 
+    /** Whether spoken requests are written by the fast streaming model. */
+    suspend fun fastSpeech(): Boolean = usesFast(settings.get())
+
+    /** The small Whisper model (also the wake-word model): it tells English from Hindi and writes English. */
+    private var english: WhisperModel? = null
+
     private suspend fun fastCommand(pcm: FloatArray): Transcription? {
         if (!usesFast(settings.get())) return null
         return withFast("Listening") { engine ->
             val spoken = onlySpeech(pcm)
-            val text = if (spoken.isEmpty()) "" else engine.transcribe(spoken)
-            Transcription("hi", if (text.isBlank()) emptyList() else listOf(TranscriptSegment(0, spoken.size * 1000L / StreamingStt.SAMPLE_RATE, text)))
+            if (spoken.isEmpty()) return@withFast Transcription("hi", emptyList())
+            fun one(lang: String, text: String) = Transcription(lang, if (text.isBlank()) emptyList() else listOf(TranscriptSegment(0, spoken.size * 1000L / StreamingStt.SAMPLE_RATE, text.trim())))
+            val hindi = engine.transcribe(spoken)
+            // The streaming model knows Hindi only: an English sentence comes out as Hindi-looking nonsense.
+            // When the rules do not understand what it wrote, the small model is asked whether that was English.
+            if (CommandRules.recognises(hindi, java.time.LocalDateTime.now())) return@withFast one("hi", hindi)
+            val file = models.primaryFile(ENGLISH_STT_ID) ?: return@withFast one("hi", hindi)
+            val heard = runCatching {
+                (english ?: WhisperModel.load(file).also { english = it }).transcribe(spoken, language = "auto", threads = 2, shortAudio = true, prompt = CommandVocabulary.ENGLISH, maxTokens = 48)
+            }.getOrNull()
+            val said = heard?.takeIf { it.language == "en" }?.let { EnglishCheck.tidy(it.text) }
+            if (said != null && EnglishCheck.plausible(said)) one("en", said) else one("hi", hindi)
         }
     }
 
@@ -344,7 +362,7 @@ class AiRuntime(
     }
 
     private fun closeLlm() { llm?.close(); llm = null; llmId = null; _status.update { it.copy(llmLoaded = null) } }
-    private fun closeStt() { stt?.close(); stt = null; sttId = null; fast?.close(); fast = null; _status.update { it.copy(sttLoaded = null) } }
+    private fun closeStt() { stt?.close(); stt = null; sttId = null; fast?.close(); fast = null; english?.close(); english = null; _status.update { it.copy(sttLoaded = null) } }
 
     /** Frees every model that is not in the middle of a request. */
     suspend fun release(keepSpeech: Boolean = false) {
@@ -433,6 +451,8 @@ class AiRuntime(
         private const val OTHER_WAIT_MS = 10_000L
         /** The streaming Hindi model: see [StreamingStt]. */
         const val FAST_STT_ID = "stt-hi-stream"
+        /** Whisper tiny: the wake-word model, also used for English requests. */
+        const val ENGLISH_STT_ID = "wake-tiny"
     }
 }
 

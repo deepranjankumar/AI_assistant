@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
  *  - when nothing can be said after [ackAfterMs], a short "one moment" shows that the request was heard.
  */
 object SpokenReply {
-    const val ACK_AFTER_MS = 1_800L
+    const val ACK_AFTER_MS = 1_200L
     const val ACK = "एक मिनट, देख रहा हूँ।"
 
     /**

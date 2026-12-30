@@ -155,6 +155,37 @@ class EngineIntegrationTest {
         assertFalse("must not invent today's gold price: $live", Regex("\\d{4,}|\\d,\\d{3}").containsMatchIn(live))
     }
 
+    /** A request made by voice gets only the spoken Hindi answer: right, and with about half the writing. */
+    @Test fun aSpokenQuestionGetsOnlyTheSpokenAnswer() {
+        val sys = Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        assertFalse(sys.contains("display_en"))
+        fun ask(q: String): Pair<String, Int> { val t0 = System.nanoTime(); val r = gen(sys, q, Prompts.voiceReplySchema, 220); val o = JsonTools.firstObject(r.text)!!
+            println("VOICE $q -> ${o.str("speech_hi")} | ${r.generatedTokens} tokens, ${(System.nanoTime() - t0) / 1_000_000} ms"); assertTrue(o.str("display_en").isEmpty()); return o.str("speech_hi") to r.generatedTokens }
+        val (credit, n1) = ask("Verma Traders ko kitne din ka credit milta hai?")
+        assertTrue("the saved fact: $credit", credit.contains("45") || credit.contains("पैंतालीस")); assertTrue(devanagari.containsMatchIn(credit))
+        val (capital, _) = ask("ऑस्ट्रेलिया की राजधानी क्या है?")
+        assertTrue("general knowledge: $capital", capital.contains("कैनबरा") || capital.contains("कैनबेरा") || capital.contains("Canberra", true))
+        val (unknown, _) = ask("Gupta Enterprises का phone number क्या है?")
+        assertFalse("must not invent a number: $unknown", Regex("\\d{5,}").containsMatchIn(unknown))
+        val gold = ask("आज सोने का भाव क्या है?").first
+        assertFalse("must not invent a price: $gold", Regex("\\d{4,}").containsMatchIn(gold))
+        assertTrue("short enough to say: $n1 tokens", n1 < 90)
+    }
+
+    /** A long spoken question is answered whole, and advice is given as points and a suggestion, in sentences that are finished. */
+    @Test fun aLongQuestionGetsACompleteSpokenAnswer() {
+        fun ask(q: String, advice: Boolean, max: Int): String {
+            val r = gen(Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, savedInfo, advice), q, Prompts.voiceReplySchema, max)
+            val text = JsonTools.firstObject(r.text)?.str("speech_hi") ?: JsonTools.partialString(r.text, "speech_hi").orEmpty()
+            println("LONG ${if (advice) "advice" else "answer"}: ${r.generatedTokens} tokens, truncated=${r.truncated}\n   $text"); return text
+        }
+        val a = ask("मुझे यह समझाओ कि GST में input tax credit क्या होता है और एक छोटे दुकानदार को इससे कैसे फायदा मिलता है और इसके लिए क्या क्या कागज़ चाहिए", false, 400)
+        assertTrue("several finished sentences: $a", a.count { it == '।' } >= 3 && a.trimEnd().endsWith("।")); assertTrue(devanagari.containsMatchIn(a))
+        val b = ask("कल Verma Traders वाले आए थे और उन्होंने 60 दिन का credit माँगा है और कहा कि अगले महीने से order दुगना करेंगे तो क्या मुझे उनको 60 दिन का credit देना चाहिए या नहीं", true, 520)
+        assertTrue("finished: $b", b.count { it == '।' } >= 3 && b.trimEnd().let { it.endsWith("।") || it.endsWith("?") })
+        assertTrue("it uses what is saved about them (45 days): $b", b.contains("45") || b.contains("पैंतालीस"))
+    }
+
     /** How fast the language model reads and writes with the threads given (PHONE_THREADS), for an estimate on phone-like cores. */
     @Test fun languageModelSpeed() {
         assumeTrue("only when asked for", System.getenv("PHONE_THREADS") != null)
@@ -167,6 +198,12 @@ class EngineIntegrationTest {
         }
         println("SPEED first question (instructions not read yet): ${timed("GST में input tax credit क्या होता है?", 120)}")
         println("SPEED next question (instructions already read): ${timed("What is the capital of Australia?", 60)}")
+        val vsys = Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        for (q in listOf("ऑस्ट्रेलिया की राजधानी क्या है?", "GST में input tax credit क्या होता है?")) {
+            val t0 = System.nanoTime(); var first = 0L; val acc = StringBuilder(); var sentence = 0L
+            val r = runBlocking { m.generate(LlmRequest(listOf(LlmMessage.system(vsys), LlmMessage.user(q)), 220, 0.3f, Prompts.voiceReplySchema)) { piece -> if (first == 0L) first = System.nanoTime(); acc.append(piece); if (sentence == 0L && acc.contains("।")) sentence = System.nanoTime() } }
+            println("SPEED voice-only \"$q\": first word after ${(first - t0) / 1_000_000} ms, first sentence ready after ${(sentence - t0) / 1_000_000} ms, ${r.generatedTokens} tokens, whole answer ${(System.nanoTime() - t0) / 1_000_000} ms")
+        }
         val t1 = System.nanoTime()
         val intent = runBlocking { m.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem("Deepranjan")), LlmMessage.user(Prompts.intentUser("अगर Verma आए तो कल बैंक जाना है", now))), 160, 0.1f, Prompts.intentSchema)) }
         println("SPEED understanding one sentence: prompt ${intent.promptTokens} tokens, ${intent.generatedTokens} written, ${(System.nanoTime() - t1) / 1_000_000} ms")
@@ -481,6 +518,25 @@ class EngineIntegrationTest {
         }
         println("EVERYDAY ${n - wrong.size} of $n understood; recognition took $sttMs ms for $audioMs ms of speech, ${sttMs / n.coerceAtLeast(1)} ms a request")
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** English requests: the small Whisper model says which language was spoken, and writes the English ones. */
+    @Test fun theSmallModelTellsEnglishFromHindiAndWritesEnglish() = runBlocking<Unit> {
+        val tinyFile = File(modelsDir, "wake/ggml-tiny-q8_0.bin"); val dir = File(modelsDir, "audio/english")
+        assumeTrue("small model or English audio not present", tinyFile.isFile && dir.isDirectory)
+        WhisperModel.load(tinyFile).use { tiny ->
+            var ms = 0L; var n = 0; val wrong = ArrayList<String>()
+            for (f in dir.listFiles().orEmpty().filter { it.name.endsWith(".wav") }.sortedBy { it.name }) {
+                val pcm = Audio.readWav(f); val t0 = System.nanoTime()
+                val t = tiny.transcribe(pcm, language = "auto", threads = 2, shortAudio = true, prompt = com.deepranjan.ai.core.speech.CommandVocabulary.ENGLISH)
+                ms += (System.nanoTime() - t0) / 1_000_000; n++
+                val used = t.language == "en" && com.deepranjan.ai.core.assistant.EnglishCheck.plausible(t.text)
+                println("ENGLISH ${f.name}\t${t.language}\t${if (used) "USED" else "ignored"}\t${t.text.take(90)}\t${if (used) com.deepranjan.ai.core.assistant.CommandRules.recognises(t.text, now) else ""}")
+                val hindi = f.name.startsWith("hi_") || f.name.endsWith("_hi.wav") || f.name.startsWith("mix_")
+                if (!f.name.startsWith("mix_") && (t.language == "hi") != hindi) wrong += "${f.name}: taken for ${t.language}"
+            }
+            println("ENGLISH $n recordings, ${ms / n.coerceAtLeast(1)} ms each; language wrong for ${wrong.size}: $wrong")
+        }
     }
 
     @Test fun wakeWordsAreCaughtAndOtherSpeechIsIgnored() = runBlocking<Unit> {

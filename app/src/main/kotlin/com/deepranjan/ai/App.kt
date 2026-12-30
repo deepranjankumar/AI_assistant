@@ -58,6 +58,8 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     val scheduler = AutomationScheduler(context, repo, settings)
     val speaker = HindiSpeaker(context, models, settings)
     val recorder = CommandRecorder(context)
+    /** The phone's own speech recognition, where the phone has one that works on the device. */
+    val phoneSpeech = com.deepranjan.ai.voice.PhoneSpeech(context) { recorder.showLevel(it) }
     val backup = BackupManager(context)
     /** Acts on the phone when told to (calls, message replies, email). Off until switched on in Settings. */
     val deviceAgent = DeviceAgent(AndroidContacts(context), AndroidDialer(context), MessageInbox.also { it.init(context) }, AndroidMail(context), ai, settings,

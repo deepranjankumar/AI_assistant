@@ -34,10 +34,13 @@ class RoomNoise(frameMs: Int, windowMs: Int = 5_000) {
  * @param pauseMs the pause that ends a request.
  * @param thinkingMs added while only a word or two have been said ("Remind me..."), when people stop to think.
  * @param waitMs how long to wait for the first word.
+ * @param longExtraMs added once somebody has been speaking for several seconds: a long sentence has longer pauses in it.
  */
-class SpeechEnd(private val frameMs: Int, private val pauseMs: Int, private val thinkingMs: Int = 0, private val waitMs: Int = 8_000) {
+class SpeechEnd(private val frameMs: Int, private val pauseMs: Int, private val thinkingMs: Int = 0, private val waitMs: Int = 8_000, private val longExtraMs: Int = 0) {
     private val room = RoomNoise(frameMs)
-    private var quietMs = 0
+    /** How long it has been quiet since the last sound. */
+    var quietMs = 0
+        private set
     private var loudMs = 0
     private var totalMs = 0
     val heardSpeech: Boolean get() = loudMs >= MIN_SPEECH_MS
@@ -50,12 +53,13 @@ class SpeechEnd(private val frameMs: Int, private val pauseMs: Int, private val 
             if (quietMs >= FORGET_MS) loudMs = 0           // a click or a cough, not the start of a word
             return totalMs >= waitMs
         }
-        return quietMs >= pauseMs + if (loudMs < SHORT_SPEECH_MS) thinkingMs else 0
+        return quietMs >= pauseMs + (if (loudMs < SHORT_SPEECH_MS) thinkingMs else 0) + (if (loudMs >= LONG_SPEECH_MS) longExtraMs else 0)
     }
 
     private companion object {
         const val MIN_SPEECH_MS = 200
         const val FORGET_MS = 500
         const val SHORT_SPEECH_MS = 900
+        const val LONG_SPEECH_MS = 4_000
     }
 }

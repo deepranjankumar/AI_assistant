@@ -36,7 +36,7 @@ emulator (see docs/TESTING.md); the acceptance run and ARM results below are fro
 
 | What | State |
 |---|---|
-| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 112 automated tests pass on a laptop. |
+| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 114 automated tests pass on a laptop. |
 | Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 57 automated tests pass on a laptop against a simulated Android framework. |
 | Real AI models through the app's own native code | Built. 15 tests with the real models passed on a laptop (x86-64) for version 1.0.0; after the 1.1.0 change to speaking and interruption, the 3 tests that cover it were run and pass. |
 | The same models as ARM code for the phone's processor type | 6 of 6 checks pass under ARM CPU emulation on a laptop. |

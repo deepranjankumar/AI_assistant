@@ -66,6 +66,11 @@ Android's cloud backup and device-to-device transfer are switched off for this a
 
 ## Microphone and recording
 
+- **The phone's own speech recognition** (on by default, Settings > Phone actions): spoken requests in the
+  assistant sheet are given to Android's on-device recogniser, a system service (Google's on most phones) that is
+  asked to work on the phone without the network. The sound then goes to that service and not through this app's
+  own models. This app still opens no connection itself. Switch it off to keep speech inside the app.
+
 - Voice input records only after you tap the microphone, and a level meter shows it is live.
 - A meeting recording starts only from the Record button and only after you tick "Everyone
   present knows and agrees".

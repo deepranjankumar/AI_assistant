@@ -116,6 +116,14 @@ What follows from it:
   from speech recognition.
 - **Gemma 4 E2B stays the language model.** Qwen is not faster in use. A model of half the size would write about
   twice as fast, with weaker Hindi; none was tested.
+- **A question asked by voice gets only the spoken Hindi answer** (1.6.1), not an English text for the screen as
+  well. On two phone-like cores with Gemma 4 E2B the first sentence is ready to be spoken after 4 to 7 s and the
+  whole answer after 8 to 10 s; with both texts it was 7.5 to 25 s.
+- **Gemma 3 1B (806 MB) was tried as a faster model and rejected.** It wrote 9.3 tokens a second against 6, but it
+  answered Hindi questions in Latin letters, and said "I do not have that saved" to "What is the capital of
+  Australia?".
+- **English requests go to Whisper tiny** (the wake-word model) when the streaming model's text makes no sense
+  to the rules: 1.2 s on phone-like cores. An Indian-English streaming model (71 MB) was tried and was not better.
 - No Hindi fine-tune of Whisper base or tiny in the app's format was found; an official sherpa-onnx streaming
   model for Hindi does not exist, the one used is a community model.
 

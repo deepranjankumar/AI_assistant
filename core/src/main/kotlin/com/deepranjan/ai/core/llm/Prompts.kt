@@ -74,6 +74,20 @@ object Prompts {
         },"required":["speech_hi","display_en"]}
     """.trimIndent()
 
+    /** Only the spoken answer: a request made by voice is answered by voice, and nothing has to be written for the screen. Half the writing, half the wait. */
+    val voiceReplySchema = """{"type":"object","properties":{"speech_hi":{"type":"string"}},"required":["speech_hi"]}"""
+
+    /** [chatSystem] for a spoken request: the same rules, and only the spoken Hindi answer is asked for. */
+    fun voiceSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String, advice: Boolean = false): String =
+        chatSystem(userName, userNameHi, now, context)
+            .replace("at most three short sentences,", "complete: as many short sentences as the answer needs, at most " + (if (advice) "eight" else "six") + ", never stopping in the middle,")
+            .replace("There are two kinds of question.", "There are two kinds of question." + if (!advice) "" else
+                " A request for advice, an analysis or a decision is the second kind: take the saved information as facts, reason from it with good business sense, and give your own view. Never answer only that something is not saved.")
+            .replace("Answer only what was asked;", (if (advice) "For advice or analysis: say what matters in two or three points, using the saved facts that bear on it, then one clear suggestion, and that it is a suggestion. " else "") + "Answer only what was asked;")
+            .replace("Reply as one JSON object:", "Reply as one JSON object with one field:")
+            .replace("- display_en: the answer in clear, concise English for the screen.\n", "")
+            .replace("- speech_hi: the same answer as natural spoken Hindi in Devanagari, at most three short sentences,", "- speech_hi: the answer as natural spoken Hindi in Devanagari, at most three short sentences, the most important thing first,")
+
     /** Fixed rules first (kept by the model between requests), then what changes: the time and the saved information. */
     fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
         You are $userName's private executive assistant on their phone. You are knowledgeable and helpful.

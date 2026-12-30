@@ -56,6 +56,43 @@ class CalculatorTest {
             assertEquals(said, want, kind(said))
     }
 
+    @Test fun completeRequestsAndRealEnglishAreToldFromFragmentsAndNonsense() {
+        val now = java.time.LocalDateTime.of(2026, 12, 29, 8, 0)
+        val rules = com.deepranjan.ai.core.assistant.CommandRules; val english = com.deepranjan.ai.core.assistant.EnglishCheck
+        for (said in listOf("टॉर्च जला दो", "play songs in YouTube", "Play songs on YouTube.", "open WhatsApp", "what time is it", "कल बैंक जाना है", "45000 पर 18% जीएसटी", "call papa", "make a business plan for a shop"))
+            assertTrue(said, rules.recognises(said, now))
+        // Half a sentence, a remark, and what the Hindi model writes for English speech: listening goes on, or the English model is asked.
+        for (said in listOf("कल सुबह दस बजे", "मुझे लगता है कि", "प्लेस आदमी सहन यूट्यूब", "और अपन मो साहब", "वो तेज गतम", "", "Verma ji ne kaha"))
+            assertTrue(said, !rules.recognises(said, now))
+        for (t in listOf("Play songs in YouTube", "What is the capital of Australia?", "Remind me to call the bank at 4 pm.", "open whatsapp")) assertTrue(t, english.plausible(t))
+        assertEquals("Play songs on YouTube.", english.tidy("Play songs on YouTube. Play songs on YouTube. Play songs on YouTube. Play songs on You"))
+        assertEquals("Call papa. Then open the camera.", english.tidy("Call papa. Then open the camera."))
+        assertTrue(rules.recognises(english.tidy("Play songs on YouTube. Play songs on YouTube."), now))
+        for (t in listOf("Gennla Colo", "Subhach hai bhaji ka alarm negadu", "Kalbain jana hai", "popa cook call carot", "Vortese Dha tam", "muti sa kapital root steili", "YouTube")) assertTrue(t, !english.plausible(t))
+    }
+
+    @Test fun aLongSpeechIsNeitherCutShortNorDropped() {
+        val now = java.time.LocalDateTime.of(2026, 12, 29, 8, 0)
+        val long = com.deepranjan.ai.core.assistant.LongSpeech
+        // Recording stops early only for a short order that is finished.
+        for (said in listOf("टॉर्च जला दो", "call papa", "45000 पर 18% जीएसटी", "अभी कितने बजे हैं")) assertTrue(said, long.shortAndComplete(said, now))
+        for (said in listOf("कल बैंक जाना है", "टॉर्च जला दो और", "papa को message करो कि", "कल सुबह दस बजे", "याद रखना कि Verma को 45 दिन का credit मिलता है", ""))
+            assertTrue(said, !long.shortAndComplete(said, now))
+        // A long speech that says several things is taken apart, and every part is kept.
+        val parts = long.clauses("कल सुबह दस बजे वर्मा जी से मिलना है और उसके बाद बैंक जाकर चेक जमा करना है फिर शाम को गोदाम का स्टॉक भी देखना है", now)!!
+        assertEquals(3, parts.size); assertEquals("बैंक जाकर चेक जमा करना है", parts[1])
+        // A long question or a request for advice goes whole to the model.
+        val question = "कल Verma आया था और उसने 45 दिन का credit माँगा और कहा कि अगले महीने order बढ़ाएगा तो क्या मुझे उसको credit देना चाहिए या नहीं"
+        assertNull(long.clauses(question, now)); assertEquals(com.deepranjan.ai.core.assistant.IntentType.DECISION_SUPPORT, com.deepranjan.ai.core.assistant.FastPath.parse(question, now)?.type)
+        val explain = "मुझे यह समझाओ कि GST में input tax credit क्या होता है और एक छोटे दुकानदार को इससे कैसे फायदा मिलता है और इसके लिए क्या क्या कागज़ चाहिए"
+        assertEquals(com.deepranjan.ai.core.assistant.IntentType.QUERY, com.deepranjan.ai.core.assistant.FastPath.parse(explain, now)?.type)
+        assertNull(long.clauses("कल बैंक जाना है और Verma से मिलना है", now))                     // short: the usual rules deal with it
+        // A long sentence has longer pauses in it.
+        fun endsAt(speechMs: Int, extra: Int): Int { val e = com.deepranjan.ai.core.speech.SpeechEnd(50, 1400, 600, longExtraMs = extra); var t = 0
+            repeat(speechMs / 50) { i -> e.feed(if (i % 5 == 4) 0.004f else 0.2f); t += 50 }; while (!e.feed(0.004f)) t += 50; return t + 50 - speechMs }     // speech has gaps between syllables
+        assertTrue("${endsAt(2_000, 600)}", endsAt(2_000, 600) in 1300..1400); assertTrue("${endsAt(6_000, 600)}", endsAt(6_000, 600) in 1900..2000)
+    }
+
     @Test fun theAnswerIsSpokenInHindiNumbers() {
         assertEquals("18 प्रतिशत जीएसटी 8 हज़ार 100 है, कुल 53 हज़ार 100।", Calculator.answer("45000 पर 18% जीएसटी")!!.speechHi)
         assertEquals("साधारण ब्याज 1 लाख 20 हज़ार होगा, कुल 6 लाख 20 हज़ार।", Calculator.answer("5 लाख पर 12% ब्याज 2 साल")!!.speechHi)

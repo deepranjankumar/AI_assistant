@@ -57,8 +57,8 @@ object ModelCatalog {
                 "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", 1_280_835_840))
         ),
         ModelSpec(
-            id = "wake-tiny", kind = ModelKind.WAKE, title = "Whisper tiny (Q8)",
-            summary = "Optional. Needed only for hands-free \"Hey Deep\"; the assistant button does not use it. 44 MB.",
+            id = "wake-tiny", kind = ModelKind.WAKE, recommended = true, title = "Whisper tiny (Q8)",
+            summary = "Writes requests spoken in English, which the streaming Hindi model cannot, and listens for \"Hey Deep\". 44 MB.",
             license = "MIT (OpenAI Whisper, whisper.cpp conversion)",
             files = listOf(ModelFile("ggml-tiny-q8_0.bin", "$HF/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q8_0.bin",
                 "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca", 43_537_433))

@@ -52,10 +52,25 @@ Things to know:
 
 ## Talking to it like the phone's assistant
 
+**The phone's own speech recognition is used first** (Settings > Phone actions > Use the phone's own speech
+recognition, on by default). Where the phone has it, it writes Hindi, English and the mix of both best, and the
+words appear on the sheet while you speak. It works on the phone without the internet, in the phone's speech
+service (Google's on most phones), so the sound is handled there and not by this app's models. It needs the
+phone's Hindi language pack: tap **Get Hindi for the phone's speech recognition** once, with the internet on.
+When the phone has no such service, or no Hindi for it yet, the app's own models below listen instead.
+
 **For fast answers install the "Streaming Hindi" speech model** (28 MB): Settings > AI models > Speech recognition
 > Download, or run `bash scripts/phone.sh` in Termux, which fetches it with the other recommended models. With
 it a spoken request is written in well under a second; with the older Whisper model alone it takes five to six
 seconds on this phone.
+
+**English requests need the "Whisper tiny" model as well** (44 MB, under Wake words; `bash scripts/phone.sh`
+fetches it). The streaming model knows Hindi only. When it cannot make sense of a sentence, the small model checks
+whether it was English and writes it ("play songs on YouTube", "open WhatsApp"). That takes about a second more,
+and it is less sure than Hindi: speak English requests plainly, or say them in Hindi ("यूट्यूब पर गाने चलाओ").
+
+It waits up to 1.4 seconds when you stop in the middle of a sentence, and ends after half a second when what
+you said is already a complete request. When your request opens another app, it still finishes saying its answer.
 
 You do not have to open the app. Make it the phone's assistant once:
 
@@ -134,6 +149,16 @@ its own internet. These need **Allow phone actions** and an unlocked phone.
 दो", "Diwali offer ka advertisement likho"): the AI model writes about one page. It appears on screen as it is
 written, which takes a minute or two on the phone, and is kept under Reports. Figures about your business that
 it does not know are left as "[fill in]"; read it before you use it.
+
+**Long speech.** It waits 1.4 seconds in a pause, and 2 seconds once you have been speaking for a while, so a
+long sentence is not cut; a recording may last a minute. A long speech that says several things ("कल ... करना
+है, उसके बाद ... और ...") is taken apart and every part is dealt with. A long question is answered whole, in up
+to six finished sentences, and when you ask for advice or an analysis by voice it says the two or three points
+that matter and one suggestion, instead of writing a report.
+
+A question asked by voice is answered by voice only, in Hindi; the sheet shows the same Hindi words. (Typed
+questions still get an English text as well.) If the answer takes more than about a second, it first says
+"एक मिनट, देख रहा हूँ".
 
 **Questions on any subject** (how GST credit works, a capital city, how to word a letter) are answered by the AI
 model from what it knows. It is a small model that runs on the phone: it takes several seconds, it can be wrong,

@@ -139,14 +139,39 @@ class AssistActivity : ComponentActivity() {
                 ui.value = Ui(VoiceTurn.Phase.DONE, note = "No speech recognition model is installed. Open the app: Settings > AI models."); return@launch
             }
             val turn = VoiceTurn(
-                listen = { what ->
+                listen = listen@{ what ->
+                    if (left) return@listen ""                     // the sheet is no longer on screen: nothing listens
                     val more = what == VoiceTurn.For.FOLLOW_UP
                     if (!more) { chime(); delay(180) }      // the beep must not be recorded as speech
-                    val pcm = graph.recorder.record(maxSeconds = 20, shortAnswer = what == VoiceTurn.For.YES_OR_NO || what == VoiceTurn.For.DETAILS, waitMs = if (more) FOLLOW_UP_MS else 8_000)
+                    // The phone's own recogniser first: it writes the words while they are spoken. When the phone has
+                    // none, or not this language, the app's own models listen instead.
+                    val settingsNow = graph.settings.get()
+                    if (settingsNow.phoneSpeech) {
+                        val tag = if (settingsNow.sttLanguage == "en") "en-IN" else "hi-IN"
+                        val heard = com.deepranjan.ai.voice.MicArbiter.foreground { graph.phoneSpeech.listen(tag) { soFar -> ui.update { it.copy(heard = soFar) } } }
+                        if (heard != null) {
+                            if (heard.isNotBlank()) { window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM); ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING) }
+                            return@listen heard
+                        }
+                    }
+                    // With the fast speech model the sentence is read in every pause: a complete request ends the
+                    // recording after half a second, anything else is given time to go on.
+                    val request = what == VoiceTurn.For.REQUEST || more
+                    val quick = request && graph.ai.fastSpeech()
+                    var early: String? = null
+                    val pcm = graph.recorder.record(maxSeconds = 60, silenceSeconds = if (quick) com.deepranjan.ai.voice.CommandRecorder.PATIENT_SILENCE_SECONDS else com.deepranjan.ai.voice.CommandRecorder.END_SILENCE_SECONDS,
+                        shortAnswer = !request, waitMs = if (more) FOLLOW_UP_MS else 8_000,
+                        complete = if (!quick) null else { soFar ->
+                            // Only a short order ends the recording early. A long or dictated sentence gets the long pause.
+                            if (soFar.size > 16_000 * 6) false else {
+                                val text = runCatching { graph.ai.transcribeCommand(soFar).text }.getOrDefault("")
+                                com.deepranjan.ai.core.assistant.LongSpeech.shortAndComplete(text, java.time.LocalDateTime.now()).also { if (it) early = text }
+                            }
+                        })
                     if (pcm.isEmpty()) "" else {
                         window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)      // "got it", before the words are known
                         ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING)
-                        graph.ai.transcribeCommand(pcm).text
+                        early ?: graph.ai.transcribeCommand(pcm).text
                     }
                 },
                 handle = { said, sentence ->
@@ -176,19 +201,36 @@ class AssistActivity : ComponentActivity() {
     /** The orb always gives the user the turn: finish speaking now, or interrupt the assistant and speak. */
     private fun onOrb() {
         when (ui.value.phase) {
-            VoiceTurn.Phase.LISTENING, VoiceTurn.Phase.WAITING_FOR_ANSWER, VoiceTurn.Phase.FOLLOW_UP -> graph.recorder.stop()
+            VoiceTurn.Phase.LISTENING, VoiceTurn.Phase.WAITING_FOR_ANSWER, VoiceTurn.Phase.FOLLOW_UP -> { graph.recorder.stop(); graph.phoneSpeech.stop() }
             else -> start()
         }
     }
 
-    override fun onStart() { super.onStart(); showing = true }
+    /** Another app came to the front while an answer was being worked out or spoken; that answer is finished, but nothing listens any more. */
+    @Volatile private var left = false
+
+    override fun onStart() { super.onStart(); showing = true; left = false }
 
     override fun onStop() {
         super.onStop()
         showing = false
+        if (isChangingConfigurations) return
+        // Leaving the screen ends the listening: nothing listens in the background.
+        graph.recorder.stop(); graph.phoneSpeech.stop()
+        val listening = ui.value.phase.let { it == VoiceTurn.Phase.LISTENING || it == VoiceTurn.Phase.WAITING_FOR_ANSWER || it == VoiceTurn.Phase.FOLLOW_UP }
+        if (isFinishing || listening || job?.isActive != true) {
+            // Closed by the user, left while it was listening, or nothing is going on: everything stops.
+            job?.cancel(); graph.speaker.stop(); audio.abandonAudioFocusRequest(focus)
+            if (!isFinishing) finish()
+        }
+        // Otherwise another app has come to the front, usually the one that was asked for ("play songs on
+        // YouTube"): the answer is finished and spoken to the end, then the sheet closes itself.
+        else left = true
+    }
+
+    override fun onDestroy() {
         audio.abandonAudioFocusRequest(focus)
-        // Leaving the screen ends the exchange: nothing keeps listening in the background.
-        if (!isChangingConfigurations) { graph.recorder.stop(); job?.cancel(); graph.speaker.stop(); if (!isFinishing) finish() }
+        super.onDestroy()
     }
 
     @androidx.compose.runtime.Composable
