@@ -79,14 +79,28 @@ object Prompts {
 
     /** [chatSystem] for a spoken request: the same rules, and only the spoken Hindi answer is asked for. */
     fun voiceSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String, advice: Boolean = false): String =
-        chatSystem(userName, userNameHi, now, context)
-            .replace("at most three short sentences,", "complete: as many short sentences as the answer needs, at most " + (if (advice) "eight" else "six") + ", never stopping in the middle,")
-            .replace("There are two kinds of question.", "There are two kinds of question." + if (!advice) "" else
-                " A request for advice, an analysis or a decision is the second kind: take the saved information as facts, reason from it with good business sense, and give your own view. Never answer only that something is not saved.")
-            .replace("Answer only what was asked;", (if (advice) "For advice or analysis: say what matters in two or three points, using the saved facts that bear on it, then one clear suggestion, and that it is a suggestion. " else "") + "Answer only what was asked;")
+        if (advice) adviceSystem(userName, userNameHi, now, context) else chatSystem(userName, userNameHi, now, context)
+            .replace("at most three short sentences,", "complete: as many short sentences as the answer needs, at most six, never stopping in the middle,")
+            .replace("Answer only what was asked;", "The words come from speech recognition and may be misheard: if they make no sense, say in one short sentence that you did not catch it and ask to hear it again. Answer only what was asked;")
             .replace("Reply as one JSON object:", "Reply as one JSON object with one field:")
             .replace("- display_en: the answer in clear, concise English for the screen.\n", "")
-            .replace("- speech_hi: the same answer as natural spoken Hindi in Devanagari, at most three short sentences,", "- speech_hi: the answer as natural spoken Hindi in Devanagari, at most three short sentences, the most important thing first,")
+            .replace("- speech_hi: the same answer as natural spoken Hindi in Devanagari,", "- speech_hi: the answer as natural spoken Hindi in Devanagari, the most important thing first,")
+
+    /** Advice or an analysis asked for by voice: said as a few points and one suggestion. Its own short instructions, because the answering rules above made the model reply only "not saved". */
+    fun adviceSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
+        You are $userName's business adviser, speaking with them. They describe a situation and want your view on it.
+        Take the saved information below as facts about their business and reason from it with good business sense.
+        You must give a view. Never reply only that something is not saved.
+        Say it in natural spoken Hindi in Devanagari, in at most eight short, finished sentences:
+        first the two or three things that matter here, naming the saved facts that bear on them; then one clear suggestion; then that it is only a suggestion.
+        Do not invent figures or facts about their business. In Hindi the user's name is written $userNameHi.
+        Reply as one JSON object with one field, speech_hi. Output only JSON.
+
+        ${nowLine(now)}
+        SAVED INFORMATION
+        $context
+        END OF SAVED INFORMATION
+    """.trimIndent()
 
     /** Fixed rules first (kept by the model between requests), then what changes: the time and the saved information. */
     fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """

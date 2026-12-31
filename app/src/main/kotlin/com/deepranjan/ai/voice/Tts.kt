@@ -110,13 +110,15 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
         try {
             when (route(s.ttsEngine, voice != null, bundledId != null)) {
                 Route.SYSTEM -> speakSystem(tts!!, voice!!, textHi)
-                Route.BUNDLED -> speakBundled(bundledId!!, textHi)
-                Route.NONE -> false
+                // A voice that fails must not leave the user in silence: the phone's own engine is tried next.
+                Route.BUNDLED -> speakBundled(bundledId!!, textHi) || (tts != null && speakSystem(tts, voice, textHi))
+                // No Hindi voice is installed anywhere: the phone's engine says it as well as it can.
+                Route.NONE -> tts != null && speakSystem(tts, null, textHi)
             }
         } finally { MicArbiter.speaking = false }
     }
 
-    private suspend fun speakSystem(tts: TextToSpeech, voice: android.speech.tts.Voice, text: String): Boolean {
+    private suspend fun speakSystem(tts: TextToSpeech, voice: android.speech.tts.Voice?, text: String): Boolean {
         val done = CompletableDeferred<Boolean>()
         val id = UUID.randomUUID().toString()
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -126,8 +128,8 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
             override fun onError(utteranceId: String?, errorCode: Int) { if (utteranceId == id) done.complete(false) }
             override fun onStop(utteranceId: String?, interrupted: Boolean) { if (utteranceId == id) done.complete(false) }
         })
-        tts.language = Locale("hi", "IN")
-        tts.voice = voice
+        runCatching { tts.language = Locale("hi", "IN") }
+        if (voice != null) tts.voice = voice
         tts.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         // Long texts are split into sentences so the engine's input limit is never hit.
         val parts = text.split(Regex("(?<=[।.!?])\\s+")).filter { it.isNotBlank() }

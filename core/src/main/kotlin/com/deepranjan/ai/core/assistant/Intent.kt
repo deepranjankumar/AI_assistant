@@ -85,11 +85,11 @@ object RuleIntentParser {
         val t = userText.lowercase().trim()
         val whenParsed = DateTimeParser.parse(userText, now)
         val isQuestion = t.endsWith("?") || has(t, "what", "which", "when", "who", "how many", "kya", "kaun", "kab", "kitne", "kitna",
-            "क्या", "कौन", "कब", "कितने", "कितना", "कहाँ", "कहां", "show me", "tell me", "batao", "बताओ", "बताइए")
+            "क्या", "कौन", "कब", "कितने", "कितना", "कहाँ", "कहां", "show me", "tell me", "batao", "बताओ", "बताइए", "कैसा", "कैसी", "kaisa", "kaisi", "सुनाओ", "sunao", "दिखाओ", "dikhao")
 
         val type = when {
             has(t, "remind", "reminder", "yaad dila", "yaad dilana", "याद दिला", "याद दिलाना", "याद दिला देना", "याद दलाना", "याद दला") -> IntentType.ADD_REMINDER
-            has(t, "remember that", "remember", "yaad rakh", "yaad rakhna", "याद रख", "याद रखना", "note kar", "नोट कर") -> IntentType.ADD_MEMORY
+            has(t, "remember that", "remember", "yaad rakh", "yaad rakhna", "yaad rakho", "याद रख", "याद रखना", "याद रखो", "याद रखिए", "याद रखिये", "note kar", "नोट कर") -> IntentType.ADD_MEMORY
             has(t, "should i", "soch raha", "soch rahi", "सोच रहा", "सोच रही", "sahi rahega", "सही रहेगा", "evaluate", "idea hai", "what do you think") -> IntentType.DECISION_SUPPORT
             !isQuestion && has(t, "done", "completed", "complete", "finished", "ho gaya", "ho gayi", "kar diya", "kar liya", "हो गया", "हो गई", "कर दिया", "कर लिया", "पूरा हो") -> IntentType.COMPLETE_TASK
             isQuestion -> IntentType.QUERY

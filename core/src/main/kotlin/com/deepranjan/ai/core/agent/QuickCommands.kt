@@ -186,6 +186,8 @@ object QuickCommandParser {
     private val weatherWords = setOf("weather", "vedar", "wedar", "mausam", "barish", "baarish", "temperature", "tapman", "taapman")
     private val games = setOf("cricket", "kriket", "match", "maich", "ipl", "football", "futbal")
     private val asking = setOf("kya", "kitna", "kitne", "kitni", "batao", "bata", "what", "how", "aj", "aaj", "today", "abhi", "now", "dikhao", "live", "laiv", "kaisa", "kaisi", "hoga", "hogi")
+    /** "कितना है", "अपना है": they end like "करना है" and are no work to be done. */
+    private val notAVerb = setOf("kitna", "kitni", "kitne", "itna", "itni", "utna", "jitna", "apna", "apni", "apne", "kaunsa", "kaunsi", "purana", "mahina", "zamana")
     /** A plan, a "not", or the past: these are not orders to do something now. */
     private val notNow = setOf("remind", "reminder", "yaad", "yad", "kal", "tomorrow", "parson", "meeting", "miting", "task", "cancel", "kainsal", "mat", "nahi", "nahin", "tha", "thi", "kyon", "why")
     private val doNow = setOf("mangao", "manga", "mangvao", "mangwao", "kholo", "khol", "kholie", "kholiye", "khola", "karo", "kar", "kijiye", "kijie", "dikhao", "dikha", "dekho", "chalao", "chala", "bulao", "bula",
@@ -199,7 +201,7 @@ object QuickCommandParser {
     private fun handOff(w: List<Tok>): QuickCommand? {
         if (w.size > 9 || w.has(notNow)) return null
         // "... करना है": something to do later, not now.
-        if (w.size >= 2 && w.last().l in setOf("hai", "hain") && w[w.size - 2].l.let { it.length > 3 && (it.endsWith("na") || it.endsWith("ni") || it.endsWith("ne")) }) return null
+        if (w.size >= 2 && w.last().l in setOf("hai", "hain") && w[w.size - 2].l.let { it.length > 3 && it !in notAVerb && (it.endsWith("na") || it.endsWith("ni") || it.endsWith("ne")) }) return null
 
         // The speech model may run the next word into it ("न्यूज़ेनाव" for "न्यूज़ सुनाओ").
         val news = w.has(newsWords) || w.any { it.l.length <= 10 && (it.l.startsWith("nyuz") || it.l.startsWith("nyuj")) }
@@ -208,6 +210,9 @@ object QuickCommandParser {
         if (w.has(weatherWords) && (w.has(asking) || w.size <= 3)) return QuickCommand.WebSearch(w.text())
         if (w.has(market) && (w.has(priceWords) || w.has(setOf("kitna", "kitne", "kitni", "kya"))) && !w.has(setOf("mera", "mere", "meri", "hamara", "hamare"))) return QuickCommand.WebSearch(w.text())
         if (w.has(setOf("score", "skor")) && (w.has(games) || w.has(asking))) return QuickCommand.WebSearch(w.text())
+        // "आज बाज़ार कैसा है", "market me kya chal raha hai": how the market is doing today.
+        if (w.has(setOf("market", "markit", "bazar", "bajar", "baazar", "bazaar")) && w.has(setOf("kaisa", "kaisi", "kya", "hal", "haal", "update", "kitna")) && !w.has(setOf("mera", "mere", "meri", "hamara", "hamare", "jana", "jao")))
+            return QuickCommand.WebSearch(w.text())
 
         val service = w.firstNotNullOfOrNull { rideApps[it.l] }
         if (service != null && (isOrder(w) || w.has(setOf("book", "buk")) || w.size <= 2)) return QuickCommand.Ride(service)

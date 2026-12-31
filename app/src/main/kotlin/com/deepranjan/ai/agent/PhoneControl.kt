@@ -78,7 +78,12 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
         if (app == "YouTube") return start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, query.ifBlank { "songs" })) || start(onYouTube)
         fun fromSearch() = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
             .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, query)
-        return (pkg != null && start(fromSearch().setPackage(pkg))) || start(fromSearch()) || (query.isNotBlank() && start(onYouTube))
+        if (pkg != null && start(fromSearch().setPackage(pkg))) return true
+        // Several music apps and none chosen as the usual one: Android would stop and ask which. One of them is taken instead.
+        val able = context.packageManager.queryIntentActivities(fromSearch(), 0).map { it.activityInfo.packageName }
+        val usual = context.packageManager.resolveActivity(fromSearch(), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val pick = if (usual != null && usual in able) usual else (listOf("com.google.android.apps.youtube.music") + musicPackages.values).firstOrNull { it in able } ?: able.firstOrNull()
+        return (pick != null && start(fromSearch().setPackage(pick))) || start(fromSearch()) || (query.isNotBlank() && start(onYouTube))
     }
 
     override fun news(): Boolean {
@@ -134,6 +139,7 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
     override fun navigate(place: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))))
 
     // The browser does the searching; this app itself still opens no connection.
-    override fun search(query: String) = start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)) ||
-        start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+    // The browser is opened on the results. ("Web search" as such goes to whichever app claims it, which on some phones shows nothing.)
+    override fun search(query: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query)))) ||
+        start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query))
 }

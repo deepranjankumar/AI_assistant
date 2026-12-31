@@ -28,8 +28,8 @@ android {
         applicationId = "com.deepranjan.ai"
         minSdk = 31
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.7.0"
+        versionCode = 13
+        versionName = "1.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
@@ -179,3 +179,7 @@ dependencies {
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
 }
+
+// Tests that run both on the laptop (simulated Android) and inside the installed app on a device.
+android.sourceSets.getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
+android.sourceSets.getByName("androidTest").kotlin.srcDir("src/sharedTest/kotlin")

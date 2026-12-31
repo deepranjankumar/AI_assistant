@@ -134,6 +134,10 @@ class AssistActivity : ComponentActivity() {
         graph.speaker.stop()
         ui.value = Ui(if (typed == null && spoken == null) VoiceTurn.Phase.LISTENING else VoiceTurn.Phase.WORKING)
         getReady()
+        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+            graph.note("the phone's media volume is at zero")
+            ui.update { it.copy(note = "The phone's media volume is at zero: you will not hear the answer.") }
+        }
         job = lifecycleScope.launch {
             if (typed == null && !graph.ai.sttAvailable()) {
                 ui.value = Ui(VoiceTurn.Phase.DONE, note = "No speech recognition model is installed. Open the app: Settings > AI models."); return@launch
@@ -150,6 +154,7 @@ class AssistActivity : ComponentActivity() {
                         val tag = if (settingsNow.sttLanguage == "en") "en-IN" else "hi-IN"
                         val heard = com.deepranjan.ai.voice.MicArbiter.foreground { graph.phoneSpeech.listen(tag) { soFar -> ui.update { it.copy(heard = soFar) } } }
                         if (heard != null) {
+                            graph.note("heard by the phone's own recognition: \"$heard\"")
                             if (heard.isNotBlank()) { window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM); ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING) }
                             return@listen heard
                         }
@@ -171,13 +176,25 @@ class AssistActivity : ComponentActivity() {
                     if (pcm.isEmpty()) "" else {
                         window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)      // "got it", before the words are known
                         ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING)
-                        early ?: graph.ai.transcribeCommand(pcm).text
+                        val t0 = android.os.SystemClock.elapsedRealtime()
+                        (early ?: graph.ai.transcribeCommand(pcm).text).also {
+                            graph.note("heard by the app's models, ${pcm.size / 16_000} s of sound written in ${android.os.SystemClock.elapsedRealtime() - t0} ms: \"$it\"")
+                        }
                     }
                 },
                 handle = { said, sentence ->
-                    graph.assistant.handle(said, viaVoice = typed == null, onSentence = sentence) { soFar -> ui.update { it.copy(answer = soFar) } }
+                    val t0 = android.os.SystemClock.elapsedRealtime()
+                    graph.assistant.handle(said, viaVoice = typed == null, onSentence = sentence) { soFar -> ui.update { it.copy(answer = soFar) } }.also {
+                        graph.note("answer after ${android.os.SystemClock.elapsedRealtime() - t0} ms (${graph.assistant.lastRoute}): ${it.speechHi.take(70)}")
+                    }
                 },
-                speak = { graph.speaker.speak(it) },
+                speak = {
+                    val t0 = android.os.SystemClock.elapsedRealtime()
+                    val ok = graph.speaker.speak(it)
+                    graph.note(if (ok) "spoken in ${android.os.SystemClock.elapsedRealtime() - t0} ms" else "COULD NOT SPEAK (no voice, or the voice failed)")
+                    if (!ok) ui.update { u -> u.copy(note = "I could not say this aloud. Install the Hindi voice: Settings > AI models > Hindi voice.") }
+                    ok
+                },
                 cancelPending = { graph.cancelQuestions() },
                 followUps = typed == null && graph.settings.get().followUps,
                 onState = { st -> ui.value = Ui(st.phase, st.heard, st.answer, st.asksConfirmation, st.yesNo) }

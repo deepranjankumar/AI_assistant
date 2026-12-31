@@ -149,6 +149,8 @@ object Calculator {
     private val notASum = set("याद", "yaad", "remind", "कल", "tomorrow", "बजे", "baje", "meeting", "मीटिंग", "task", "भेज", "भेजना", "भेजो", "bhej", "bhejna", "bhejo", "call", "कॉल", "message", "मैसेज",
         "mail", "email", "bill", "बिल", "invoice", "payment", "पेमेंट", "order", "ऑर्डर", "remember")
     private val obligation = Regex("(ना|नी|ने|na|ni|ne)\\s+(है|हैं|hai|hain)\\s*$")
+    /** "... कितना है": ends like "करना है", and asks for the sum. */
+    private val askingHowMuch = Regex("(कितना|कितनी|कितने|kitna|kitni|kitne)\\s+(है|हैं|hai|hain)\\s*$")
     /** Small words that may stand in a spoken sum. Anything else in plain arithmetic means it is not one. */
     private val filler = set("कितना", "कितने", "कितनी", "होता", "होती", "होते", "होगा", "होगी", "होंगे", "है", "हैं", "हुआ", "बताओ", "बताइए", "बता", "दो", "करो", "कर", "करके", "का", "के", "की", "को", "से", "में",
         "पर", "और", "तो", "क्या", "जवाब", "what", "is", "are", "how", "much", "equals", "equal", "=", "kitna", "kitne", "kitni", "hota", "hoga", "hai", "hain", "batao", "bata", "do", "karo", "kar", "ka", "ke",
@@ -165,7 +167,7 @@ object Calculator {
 
     fun answer(said: String): Answer? {
         val trimmed = said.trim().trimEnd('.', '।', '?', '!')
-        if (obligation.containsMatchIn(trimmed.lowercase())) return null
+        if (obligation.containsMatchIn(trimmed.lowercase()) && !askingHowMuch.containsMatchIn(trimmed.lowercase())) return null
         val items = SpokenNumbers.items(trimmed)
         if (items.size > 16) return null
         val words = items.filterIsInstance<SpokenNumbers.Item.Word>().map { it.text }

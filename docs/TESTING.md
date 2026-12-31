@@ -13,8 +13,8 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **114 passed**, 0 failed (1.7.0) |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **57 passed**, 0 failed (1.7.0) |
+| Core logic (`:core:test`) | Laptop | **114 passed**, 0 failed (1.8.0) |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **58 passed**, 0 failed, one of them the 20,000-request sweep (1.8.0) |
 | Spoken everyday requests through the real Hindi speech model and the rules (1.2.0) | Laptop | **20 of 20** recordings with an expected action understood; in 2 more the speech model lost the word "torch" after the wake words. Synthetic voices |
 | Real models, 1.3.0 | Laptop | With Gemma 4 E2B: **13 passed** (see "Version 1.3.0" below); 1 failed only because the memory-search model file was not in the test folder; 4 skipped (their audio was not in the test folder); 2 not run (time limit) |
 | The assistant by voice on Android 17 (1.2.0, debug build) | Emulator (Android 17.2, x86-64, hardware-accelerated) | **Worked**: see "Version 1.2.0 by voice" below |
@@ -400,6 +400,63 @@ classifying step, and a spoken answer was limited to three short sentences.
 | Core logic / Android layer | Laptop | 114 / 57 pass |
 
 Not checked: on the phone, and with real long speech (the recordings are synthetic and have no pauses).
+
+## Version 1.7.1: reported from the phone on 1.7.0
+
+Reported: no spoken answer; 36 seconds of waiting; then "मुझे समझ नहीं आया कि आप क्या पूछ रहे हैं...".
+
+| Change | Checked | Result |
+|---|---|---|
+| With no Hindi voice installed the app said nothing and showed nothing. It now uses the phone's own voice engine, and says on the sheet when it cannot speak or the media volume is at zero | Laptop tests only | Not checked with sound |
+| Spoken words that fit no rule went to the model twice (classify, then answer). The model now answers straight away | Laptop | Pass |
+| Misheard words: the model is told to say briefly that it did not catch it | Gemma 4 E2B | "मुझे आपका सवाल समझ नहीं आया। क्या आप कृपया इसे फिर से कह सकते हैं?" |
+| Advice by voice has its own short instructions; the earlier ones broke when another line was added | Gemma 4 E2B | Gives a view and uses the saved fact, but the reasoning is shallow: "pay the supplier first" for a question about a customer's credit |
+| Settings > Phone actions > "What happened in the last requests": what was heard, by which recogniser, how it was understood, how long each step took, whether it was spoken | Laptop | Compiles; not seen on a device |
+| Core logic / Android layer | Laptop | 114 / 57 pass |
+
+Why it took 36 seconds, and whether the Hindi language pack is on the phone, are not known: the record above is
+there to find out.
+
+## Version 1.8.0: twenty thousand requests of a working day
+
+`ScenarioSweepTest` generates 20,000 spoken requests in Hindi, Hinglish and English and puts each through the
+assistant with the phone replaced by recorders, checking what must be true afterwards and timing it.
+
+| Group | Requests | What is checked |
+|---|---|---|
+| Sums (GST on and inside an amount, percentages, discount, plus, minus, times, divide, lakh) | about 15,100 | The exact figure |
+| Dictated tasks, with and without "बहुत ज़रूरी है" | about 2,000 | One task, on the right day, no meeting made |
+| Meetings | about 1,060 | One meeting at the right date and hour |
+| Reminders (clock times, "in n minutes", tomorrow morning) | about 760 | One reminder at the exact time, nothing else done |
+| Alarms and timers | about 670 | The exact hour and minute, or seconds |
+| Apps, music, rides, news, live facts, torch, volume | about 310 | The right app or action |
+| Calls, new messages, several requests in one sentence | about 250 | The right number, the right text, every part done |
+| Things to remember; what is planned, pending, overdue, most urgent | 70 | Saved; answered from the records, not left to the model |
+| Sentences on which nothing may happen (plans, stories, past tense); open questions; nonsense, empty and very long input | about 70 | Nothing dialled, written or opened; always an answer; no crash |
+
+Every request that the rules should understand is also checked not to need the language model.
+
+First run (17,712 requests): 92.4% right. It found: tasks ending in "..., बहुत ज़रूरी है" waited for the model (1,320);
+"याद रखो कि ..." was not understood; "sensex kitna hai" was taken for work to do; "आज का दिन कैसा है" was saved as a
+task; questions about overdue work, the briefing and the market were left to the model. After the corrections:
+all requests right, none crashed, the slowest took 67 ms on the laptop.
+
+**The same 20,352 requests inside the installed app on an Android 17 emulator** (the app's own code on Android,
+the real encrypted database, alarms really scheduled for reminders): all right, none crashed, in 517 s; half
+answered within 3 ms, 95 in 100 within 58 ms, the slowest in 257 ms.
+
+**Real events on the emulator** (`RealEventsTest`, nothing replaced, checked by asking Android): an alarm for 05:00
+set, a timer running in the clock app, the volume up, down and full, Camera, Settings, Chrome, YouTube, Maps and
+Gmail opened, the news opened in the browser, music and a YouTube search started, "nearest ATM" in Maps, the gold
+price looked up in the browser, a task, a meeting and a reminder in the encrypted database with a system alarm,
+the plan answered from the records, a sum, an unknown name asked about, a plan to call placing no call. The first
+run did 22 of 24: music stopped at Android's "which app?" question and the price search opened nothing; both
+were corrected.
+
+What this does not cover: the sentences are written from patterns and given as text, not spoken, so mishearing
+is not in it; the language model's answers are not in it (they take seconds each); calls, WhatsApp and email are
+replaced by recorders in the sweep (the emulator has no SIM, contacts or WhatsApp); and an emulator is several
+times faster than the phone.
 
 ## Not verified
 

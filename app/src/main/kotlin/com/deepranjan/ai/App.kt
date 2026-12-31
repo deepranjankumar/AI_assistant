@@ -57,6 +57,12 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     val planner = PlannerService(repo, settings, ai)
     val scheduler = AutomationScheduler(context, repo, settings)
     val speaker = HindiSpeaker(context, models, settings)
+    /** The last few spoken requests: what was heard, how it was understood, how long each step took. Kept in memory only. */
+    val trace = java.util.concurrent.ConcurrentLinkedDeque<String>()
+    fun note(line: String) {
+        trace.addFirst(java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) + "  " + line)
+        while (trace.size > 14) trace.pollLast()
+    }
     val recorder = CommandRecorder(context)
     /** The phone's own speech recognition, where the phone has one that works on the device. */
     val phoneSpeech = com.deepranjan.ai.voice.PhoneSpeech(context) { recorder.showLevel(it) }

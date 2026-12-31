@@ -221,6 +221,16 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 })
                 TextButton(onClick = { g.phoneSpeech.download("hi-IN") }) { Text("Get Hindi for the phone's speech recognition") }
             }
+            run {
+                val g = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.deepranjan.ai.App).graph
+                val lines = g.trace.toList()
+                if (lines.isNotEmpty()) {
+                    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                    Text("What happened in the last requests", style = MaterialTheme.typography.titleSmall)
+                    lines.take(9).forEach { Muted(it) }
+                    TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(lines.joinToString("\n"))) }) { Text("Copy this") }
+                }
+            }
             Toggle("Save what I dictate at once", "A spoken task, meeting or \"remember that...\" is saved immediately in your own words. Off: the AI model reads every sentence first and writes an English title, which takes several seconds each time.", s.instantDictation) { v -> vm.updateSettings { it.copy(instantDictation = v) } }
             Toggle("Keep listening after an answer", "After answering, it listens five more seconds, so you can ask the next thing without pressing anything.", s.followUps) { v -> vm.updateSettings { it.copy(followUps = v) } }
             Toggle("Allow on the lock screen", "Off: on a locked phone the assistant button asks you to unlock first, and \"Hey Deep\" does not read or send messages. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }

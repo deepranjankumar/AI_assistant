@@ -91,6 +91,9 @@ class Assistant(
     private var pending: Pending? = null
     /** A long speech is being dealt with part by part; its parts are not taken apart again. */
     private var inParts = false
+    /** How the last request was understood, for the record shown in Settings. */
+    @Volatile var lastRoute = ""
+        private set
 
     private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
@@ -143,17 +146,17 @@ class Assistant(
 
         // 0. Something to do on the phone itself (call, message, email), or the answer to a question about one.
         if (agent != null && (agent.hasPending || pending == null)) {
-            agent.handle(said)?.let { return it }
+            agent.handle(said)?.let { lastRoute = "phone action, by rules"; return it }
         }
         if (quick != null && (quick.hasPending || (pending == null && agent?.hasPending != true))) {
-            quick.handle(said, now)?.let { return it }
+            quick.handle(said, now)?.let { lastRoute = "everyday request, by rules"; return it }
         }
 
         // A sum: worked out exactly, at once, typed or spoken.
-        if (pending == null && agent?.hasPending != true && quick?.hasPending != true) Calculator.answer(said)?.let { return AssistantReply(it.text, it.speechHi) }
+        if (pending == null && agent?.hasPending != true && quick?.hasPending != true) Calculator.answer(said)?.let { lastRoute = "sum, by rules"; return AssistantReply(it.text, it.speechHi) }
 
         // Something to write: a plan, a letter, an agenda. The model writes it; it is shown as it grows and kept under Reports.
-        if (pending == null && agent?.hasPending != true && quick?.hasPending != true) Composer.kind(said)?.let { return compose(said, it, now, onPartial) }
+        if (pending == null && agent?.hasPending != true && quick?.hasPending != true) Composer.kind(said)?.let { lastRoute = "writing, by the model"; return compose(said, it, now, onPartial) }
 
         // 1. An open yes/no question from the previous turn.
         pending?.let { p ->
@@ -172,7 +175,12 @@ class Assistant(
 
         // 2. Understand the request: at once when a spoken request leaves no doubt, otherwise with the model
         //    when one is installed, by keywords when not. (Typed requests always get the model's English titles.)
-        val intent: ParsedIntent = (if (viaVoice) FastPath.parse(said, now, s.instantDictation) else null) ?: if (ai.llmAvailable()) {
+        val byWording = if (viaVoice) FastPath.parse(said, now, s.instantDictation) else null
+        lastRoute = if (byWording != null) "understood by its wording as ${byWording.type}" else "read by the model"
+        // Spoken, and no rule fits: the model answers straight away. Having it first say what kind of sentence this
+        // is took a quarter of a minute on the phone before the answer even began.
+        val intent: ParsedIntent = byWording ?: if (viaVoice && s.instantDictation && ai.llmAvailable()) RuleIntentParser.parse(said, now).copy(type = IntentType.CHAT)
+        else if (ai.llmAvailable()) {
             val out = ai.withLlm("Understanding") { llm ->
                 llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser(said, now))),
                     maxTokens = 160, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
@@ -314,8 +322,8 @@ class Assistant(
         val dayHi = HindiSpeech.day(date, today)
         val dayEn = if (date == today) "today" else date.format(dayFmt)
         val aboutMeetings = Regex("(meeting|meetings|मीटिंग|बैठक|mulakat|appointment)").containsMatchIn(t)
-        val aboutTasks = Regex("(task|tasks|kaam|काम|pending|बाकी|baki|to do|todo|priorit)").containsMatchIn(t)
-        val aboutPlan = Regex("(plan|schedule|योजना|din kaisa|what.*today|aaj kya)").containsMatchIn(t)
+        val aboutTasks = Regex("(task|tasks|kaam|काम|pending|बाकी|baki|to do|todo|priorit|प्रायोरिटी|overdue|ओवरड्यू|देर से|late|अटका|रुका|ठीक नहीं|theek nahi|thik nahi|पहले क्या|pehle kya|सबसे ज़रूरी|sabse zaroori)").containsMatchIn(t)
+        val aboutPlan = Regex("(plan|schedule|योजना|din kaisa|दिन कैसा|what.*today|aaj kya|briefing|ब्रीफिंग|(आज|कल|परसों|aaj|kal|today|tomorrow).*(क्या क्या|kya kya|क्या है|kya hai))").containsMatchIn(t)
         if (!aboutMeetings && !aboutTasks && !aboutPlan) return null
 
         val b = planner.build(date, now)

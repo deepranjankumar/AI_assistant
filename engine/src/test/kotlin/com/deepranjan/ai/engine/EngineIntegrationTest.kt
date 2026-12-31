@@ -170,6 +170,9 @@ class EngineIntegrationTest {
         val gold = ask("आज सोने का भाव क्या है?").first
         assertFalse("must not invent a price: $gold", Regex("\\d{4,}").containsMatchIn(gold))
         assertTrue("short enough to say: $n1 tokens", n1 < 90)
+        // What a speech model writes when it mishears: the answer must be one short request to say it again, not a long guess.
+        val (lost, n2) = ask("प्लेस आदमी सहन यूट्यूब वो तेज गतम")
+        assertTrue("asks to hear it again, briefly ($n2 tokens): $lost", n2 < 45 && listOf("दोबारा", "फिर से", "समझ", "सुन").any { it in lost })
     }
 
     /** A long spoken question is answered whole, and advice is given as points and a suggestion, in sentences that are finished. */

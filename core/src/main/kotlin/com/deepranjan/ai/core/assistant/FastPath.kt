@@ -18,7 +18,7 @@ object FastPath {
     private val remind = words("remind me", "याद दिला\\S*", "याद दला\\S*", "yaad dila\\S*", "याद दिला (देना|दो|दीजिए)", "yaad dila (dena|do)")
     private val undo = words("cancel", "delete", "remove", "don'?t", "do not", "मत", "mat", "कैंसल", "कैंसिल", "हटा\\S*", "hata\\S*", "डिलीट")
 
-    private val question = words("what", "which", "when", "who", "where", "how many", "how much", "kya", "kaun", "kaunsa", "kab", "kitne", "kitna", "kitni", "kahan",
+    private val question = words("what", "which", "when", "who", "where", "how many", "how much", "kya", "kaun", "kaunsa", "kab", "kitne", "kitna", "kitni", "kahan", "kaisa", "kaisi", "कैसा", "कैसी",
         "क्या", "कौन", "कौनसा", "कौनसी", "कब", "कितने", "कितना", "कितनी", "कहाँ", "कहां")
     /** Words that make a question into a request to do something, a finished task, or a request for advice. */
     private val notAPlainQuestion = words(
@@ -50,7 +50,7 @@ object FastPath {
     }
 
     /** "GST क्या होता है समझाओ", "tell me about ...", "why ...": something to explain, on any subject. */
-    private val explain = words("why", "how", "explain", "tell me", "meaning", "difference", "क्यों", "कैसे", "समझाओ", "समझाइए", "बताओ", "बताइए", "मतलब", "फर्क", "फ़र्क", "अंतर", "kyon", "kyun", "kaise", "samjhao", "batao", "bataiye", "matlab", "fark")
+    private val explain = words("why", "how", "explain", "tell me", "meaning", "difference", "क्यों", "कैसे", "समझाओ", "समझाइए", "बताओ", "बताइए", "सुनाओ", "सुनाइए", "दिखाओ", "sunao", "dikhao", "मतलब", "फर्क", "फ़र्क", "अंतर", "kyon", "kyun", "kaise", "samjhao", "batao", "bataiye", "matlab", "fark")
     private val finished = words("done", "completed", "finished", "ho gaya", "ho gayi", "kar diya", "kar liya", "हो गया", "हो गई", "कर दिया", "कर लिया", "पूरा हो गया")
     private val weigh = words("should i", "what do you think", "good idea", "evaluate", "सही रहेगा", "ठीक रहेगा", "sahi rahega", "theek rahega", "thik rahega", "क्या मुझे", "kya mujhe", "चाहिए या नहीं", "chahiye ya nahi",
         "analysis", "analyse", "analyze", "विश्लेषण", "एनालिसिस", "एनालाइज\\S*", "राय", "सलाह", "सुझाव", "advice", "suggest\\S*", "क्या करूँ", "क्या करूं", "क्या करना चाहिए", "kya karu", "kya karun", "kya karna chahiye")
@@ -75,7 +75,7 @@ object FastPath {
     /** "…करना है", "…bhejna hai": the form Hindi uses for something that has to be done. */
     private val obligation = Regex("(ना|नी|ने|na|ni|ne)\\s+(है|हैं|hai|hain)\\s*[.।!]*$", RegexOption.IGNORE_CASE)
     private val haveTo = words("i have to", "i need to", "i must", "we have to", "we need to")
-    private val arrange = words("meeting rakh (do|dena|dijiye)", "मीटिंग रख (दो|देना|दीजिए)", "meeting fix kar\\S*", "मीटिंग फिक्स कर\\S*", "schedule a meeting", "set up a meeting")
+    private val arrange = words("meeting with", "appointment with", "meeting hai", "मीटिंग है", "meeting rakh (do|dena|dijiye)", "मीटिंग रख (दो|देना|दीजिए)", "meeting fix kar\\S*", "मीटिंग फिक्स कर\\S*", "schedule a meeting", "set up a meeting")
     private val memoryLead = Regex("^(please\\s+|कृपया\\s+)?(याद रख(ना|ो|िए|िये|ें)?|yaad rakh(na|o|iye)?|remember that|remember|note kar (lo|lena|lijiye)|नोट कर (लो|लेना|लीजिए)|लिख लो|likh lo)(\\s+(कि|ki|that))?[\\s,:]+", RegexOption.IGNORE_CASE)
     /** Doubt, a condition, a reason, a choice, a "not", advice wanted, or the past: the model reads those. */
     private val unsure = words("शायद", "shayad", "maybe", "perhaps", "लगता", "lagta", "अगर", "agar", "if", "क्योंकि", "kyunki", "kyonki", "because", "या", "ya", "or", "नहीं", "nahi", "nahin", "not",
@@ -87,9 +87,13 @@ object FastPath {
     private val notToDo = Regex("(सुहाना|पुराना|दीवाना|जमाना|ज़माना|कोना|महीना|पसीना|नमूना|खजाना|ख़ज़ाना|ठिकाना|अपना|कितना|इतना|उतना|जितना|दुगना|दोगुना|तिगुना|गुना|मना|घना|चना|गन्ना|थाना|दाना|नाना|ताना|बेगाना|बहाना|" +
         "purana|suhana|apna|kitna|itna|utna|jitna|mahina|zamana|bahana|khazana|namoona|thikana|mana|dugna|deewana)\\s+(है|हैं|hai|hain)\\s*[.।!]*$", RegexOption.IGNORE_CASE)
 
-    private fun dictated(text: String, now: LocalDateTime): ParsedIntent? {
-        if (unsure.containsMatchIn(text) || undo.containsMatchIn(text) || notToDo.containsMatchIn(text)) return null
-        val i = RuleIntentParser.parse(text, now)
+    /** "..., बहुत ज़रूरी है", "..., urgent hai": said after the work itself; it sets the priority and is not part of the title. */
+    private val urgency = Regex("\\s*[,।]?\\s*(और\\s+)?(यह\\s+|ये\\s+|yeh\\s+|ye\\s+|it is\\s+|it's\\s+)?(बहुत\\s+|bahut\\s+|very\\s+|काफी\\s+)?(ज़रूरी|जरूरी|zaroori|zaruri|jaruri|urgent|important|अर्जेंट)(\\s+(है|hai))?\\s*[.।!]*$", RegexOption.IGNORE_CASE)
+
+    private fun dictated(said: String, now: LocalDateTime): ParsedIntent? {
+        if (unsure.containsMatchIn(said) || undo.containsMatchIn(said) || notToDo.containsMatchIn(said)) return null
+        val text = said.replace(urgency, "").ifBlank { said }
+        val i = RuleIntentParser.parse(text, now).copy(priority = RuleIntentParser.parse(said, now).priority, originalText = said)
         fun own(): ParsedIntent? = withoutTime(i.title).takeIf { TextMatch.tokens(it).isNotEmpty() }?.let { i.copy(title = it.replaceFirstChar { c -> c.uppercase() }) }
         return when (i.type) {
             IntentType.ADD_MEMORY -> memoryLead.find(text)?.let { m ->

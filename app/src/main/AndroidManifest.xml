@@ -34,6 +34,10 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- Which music apps can play what is asked for, so that one is chosen without a question. -->
+        <intent>
+            <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+        </intent>
         <!-- The phone's own on-device speech recognition. -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
