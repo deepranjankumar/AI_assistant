@@ -55,7 +55,7 @@ data class AppSettings(
     val darkTheme: String = "system",
     /** Master switch for acting on the phone: calling, reading and answering messages, preparing email. Off until the user turns it on. */
     val phoneActions: Boolean = false,
-    /** Listen for "Hey Deep" in the background (a visible, always-on microphone service). */
+    /** Listen for "Hey Jeno" in the background (a visible, always-on microphone service). */
     val wakeWord: Boolean = false,
     /** Spoken tasks, meetings and facts in the usual wording are saved at once, in the user's own words, without waiting for the language model. */
     val instantDictation: Boolean = true,

@@ -11,11 +11,11 @@ import kotlin.math.sqrt
  * the words sound, not how they are spelled. Measured results are in docs/MODEL_SELECTION.md.
  */
 object WakeGate {
-    /** Given to the small model as the expected spelling; it makes the phrase far more likely to be heard correctly. */
-    const val PROMPT = "Hey Deep,"
-    private val targets = listOf("hedip", "hidip", "edip", "hedib")
-    private val letters = setOf("hd", "kd")
-    private val devanagari = Regex("^\\W*(हे|है|हेय|हाय|ए|अरे|हेई)\\s*(दीप|डीप|दिप|डिप|दीब|डीब)")
+    /** The wake words are "Hey Jeno" (chosen by the user on 1 January 2027 in place of "Hey Deep": "Deep" is in their own name). */
+    const val PROMPT = "Hey Jeno,"
+    private val targets = listOf("hejeno", "hijeno", "ejeno", "hejino", "hegeno", "hejenu")
+    private val devanagari = Regex("^\\W*(हे|है|हेय|हाय|ए|अरे|हेई)\\s*(जेनो|जीनो|जिनो|जेनु|जेनू|ज़ेनो|जैनो|जेनों|जीनों|गीनो)")
+    private val nameAlone = Regex("^\\W*([\\p{L}']+[\\s,]+)?(jeno|geno|gino|zeno|jino|jenno|jeeno)\\s*([,.!?]|$)", RegexOption.IGNORE_CASE)
 
     fun matches(transcript: String): Boolean {
         val t = transcript.trim()
@@ -23,8 +23,11 @@ object WakeGate {
         if (devanagari.containsMatchIn(t)) return true
         val words = Regex("[^\\s,.!?;:\"]+").findAll(java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFKD)).map { it.value }.take(3).toList()
         if (words.isEmpty()) return false
-        val candidates = listOfNotNull(NameMatcher.key(words[0]), if (words.size >= 2) NameMatcher.key(words[0] + words[1]) else null)
-        if (candidates.any { it in letters }) return true
+        // "H.E.No" is three pieces here: the first three are also taken together.
+        val candidates = listOfNotNull(NameMatcher.key(words[0]), if (words.size >= 2) NameMatcher.key(words[0] + words[1]) else null,
+            if (words.size >= 3 && words.take(3).all { it.length <= 2 }) NameMatcher.key(words[0] + words[1] + words[2]) else null)
+        // The name with its comma, after one word that was "Hey" (written "and" on the phone) or with the "Hey" lost.
+        if (nameAlone.containsMatchIn(t)) return true
         return candidates.any { c -> c.length >= 4 && targets.any { NameMatcher.distance(c, it) <= 2 } }
     }
 
@@ -37,7 +40,8 @@ object WakeGate {
         val w = Translit.words(fullTranscript).take(2)
         if (w.isEmpty()) return false
         val k = w.map { NameMatcher.key(it) }
-        return k[0].startsWith("he") || k[0].startsWith("hi") || k[0] in setOf("e", "ai", "a", "are", "ok") || k.any { it.contains("di") || it.contains("ti") && it.length <= 4 }
+        return k[0].startsWith("he") || k[0].startsWith("hi") || k[0] in setOf("e", "ai", "a", "are", "ok") ||
+            k.any { it.length <= 6 && (it.startsWith("je") || it.startsWith("ji") || it.startsWith("ge") || it.startsWith("gi")) && it.endsWith("o") }
     }
 }
 
@@ -62,7 +66,10 @@ object WakeDecision {
     fun decide(fullTranscript: String, audioSeconds: Float, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Result {
         val text = fullTranscript.trim()
         val words = text.split(Regex("\\s+")).count { it.isNotBlank() }
-        if (words <= 2 && audioSeconds <= 3.4f) return Result.AskForRequest
+        // The wake check heard "Hey Deep" and the speech model then made out next to nothing: the request was there but
+        // was not caught (seen on the phone: 6 and 8 seconds of sound written as ""). It is asked for again, with the
+        // phone's own recognition, rather than dropped without a word.
+        if (words <= 2) return Result.AskForRequest
         val rest = WakePhrase.stripAfterWake(text)
         return when {
             WakeGate.plausible(text) -> if (rest.isBlank()) Result.AskForRequest else Result.Request(rest)
@@ -86,8 +93,9 @@ object WakeDecision {
 class WakeCapture(
     private val sampleRate: Int = 16_000,
     private val gateSeconds: Float = 2.2f,
-    private val endSilenceMs: Int = 900,
-    private val maxSeconds: Int = 14,
+    // A question has pauses in it: the request after "Hey Deep" ends after this much silence, as in the assistant sheet.
+    private val endSilenceMs: Int = 1400,
+    private val maxSeconds: Int = 30,
     private val gate: suspend (FloatArray) -> Boolean
 ) {
     private enum class State { IDLE, SPEECH, ACCEPTED, REJECTED }
@@ -101,6 +109,20 @@ class WakeCapture(
     private var len = 0
     /** How many utterance beginnings were handed to the gate (for battery accounting and tests). */
     var gateChecks = 0; private set
+    /**
+     * [onBegin] when an utterance begins, with its first sound; [onMore] with every frame of it that follows, while the
+     * wake words are being checked and after; [onRejected] when it was not the wake words; [onAccepted] when it was.
+     * Whoever listens alongside can so start on an utterance before it is known to be for the assistant.
+     */
+    var onBegin: ((FloatArray) -> Unit)? = null
+    var onMore: ((FloatArray) -> Unit)? = null
+    var onRejected: (() -> Unit)? = null
+    var onAccepted: ((FloatArray) -> Unit)? = null
+    /** Whether the wake words were recognised in the utterance now being heard. */
+    val accepted: Boolean get() = state == State.ACCEPTED
+
+    /** The utterance heard so far, when the one listening has all it needs before the pause that would end it. */
+    fun finish(): FloatArray { val out = buf.copyOf(len); reset(); return out }
 
     private fun append(f: FloatArray) {
         if (len + f.size > buf.size) buf = buf.copyOf(maxOf(buf.size * 2, len + f.size))
@@ -122,10 +144,12 @@ class WakeCapture(
                 if (loudFrames >= 3) {                      // 60 ms of sound: an utterance has begun
                     state = State.SPEECH; len = 0; quietMs = 0; loudMs = 3 * ms
                     pre.forEach { append(it) }; pre.clear()
+                    onBegin?.invoke(buf.copyOf(len))
                 }
             }
             State.SPEECH -> {
                 append(frame)
+                onMore?.invoke(frame)
                 quietMs = if (loud) 0 else quietMs + ms
                 if (loud) loudMs += ms
                 val seconds = len.toFloat() / sampleRate
@@ -134,8 +158,8 @@ class WakeCapture(
                     gateChecks++
                     val head = buf.copyOf(minOf(len, (2.4f * sampleRate).toInt()))
                     state = if (gate(head)) State.ACCEPTED else State.REJECTED
-                    if (state == State.REJECTED) len = 0
-                } else if (quietMs >= 500) reset()          // a click or a cough: too short to be the phrase
+                    if (state == State.REJECTED) { len = 0; onRejected?.invoke() } else onAccepted?.invoke(buf.copyOf(len))
+                } else if (quietMs >= 500) { reset(); onRejected?.invoke() }          // a click or a cough: too short to be the phrase
             }
             State.REJECTED -> {
                 quietMs = if (loud) 0 else quietMs + ms
@@ -143,6 +167,7 @@ class WakeCapture(
             }
             State.ACCEPTED -> {
                 append(frame)
+                onMore?.invoke(frame)
                 quietMs = if (loud) 0 else quietMs + ms
                 if (quietMs >= endSilenceMs || len >= maxSeconds * sampleRate) {
                     val out = buf.copyOf(len)

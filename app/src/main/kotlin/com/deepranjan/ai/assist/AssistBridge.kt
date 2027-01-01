@@ -7,7 +7,7 @@ import android.os.SystemClock
 import android.service.voice.VoiceInteractionService
 
 /**
- * Lets "Hey Deep" open the assistant sheet over whatever is on screen. Android allows that only
+ * Lets "Hey Jeno" open the assistant sheet over whatever is on screen. Android allows that only
  * through the service of the phone's chosen assistant app, so it works once Deepranjan AI is that app.
  *
  * What was said is handed over inside the app, never through the screen's intent: other apps can

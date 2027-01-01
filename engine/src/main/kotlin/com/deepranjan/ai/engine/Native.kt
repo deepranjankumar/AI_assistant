@@ -52,6 +52,9 @@ internal object LlamaNative {
     @JvmStatic external fun nativeCountTokens(handle: Long, text: ByteArray): Int
     @JvmStatic external fun nativeAbort(handle: Long)
     @JvmStatic external fun nativeSetThreads(handle: Long, nThreads: Int)
+    @JvmStatic external fun nativeSetCores(handle: Long, mask: Long)
+    @JvmStatic external fun nativeSaveState(handle: Long, path: ByteArray): Boolean
+    @JvmStatic external fun nativeLoadState(handle: Long, path: ByteArray): Boolean
     @JvmStatic external fun nativeLastStats(handle: Long): DoubleArray
     @JvmStatic external fun nativeGenerate(
         handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>, jsonSchema: ByteArray,

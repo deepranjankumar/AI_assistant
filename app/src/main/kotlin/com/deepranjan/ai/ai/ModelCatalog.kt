@@ -6,7 +6,7 @@ enum class ModelKind(val label: String, val purpose: String) {
     STT("Speech recognition", "Turns your voice and meeting recordings into text"),
     TTS("Hindi voice", "Speaks replies in Hindi without the phone's own voice engine"),
     SPEAKER("Speaker separation", "Labels who spoke when in meeting recordings"),
-    WAKE("Wake words", "Listens for \"Hey Deep\" so the assistant can be used without touching the phone")
+    WAKE("Wake words", "Listens for \"Hey Jeno\" so the assistant can be used without touching the phone")
 }
 
 data class ModelFile(
@@ -41,10 +41,22 @@ object ModelCatalog {
     private const val HF = "https://huggingface.co"
     private const val SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 
+    /** The language model in the form made for a phone's graphics chip (run by LiteRT-LM). Used before the others when it is installed. */
+    const val LITERT_LLM_ID = "llm-gemma4-e2b-litert"
+
     val all: List<ModelSpec> = listOf(
         ModelSpec(
+            id = LITERT_LLM_ID, kind = ModelKind.LLM, title = "Gemma 4 E2B for the graphics chip (LiteRT-LM)", recommended = true,
+            summary = "The same Gemma 4 E2B, run on the phone's graphics chip: an answer begins after half a second and is written about two and a half times as fast " +
+                "(measured on a Dimensity 7350: 11 to 12 tokens a second against 4.5), and the fast cores are left to hearing and the voice. " +
+                "A little less exact on facts than the file below (38 of 40 against 40 of 40). The first use prepares it for the phone, about a minute. 2.5 GB.",
+            license = "Apache-2.0 (Google)",
+            files = listOf(ModelFile("gemma-4-E2B-it.litertlm", "$HF/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+                "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415", 2_481_831_936))
+        ),
+        ModelSpec(
             id = "llm-gemma4-e2b", kind = ModelKind.LLM, title = "Gemma 4 E2B (Q4_K_M)", recommended = true,
-            summary = "Best Hindi and best meeting/review extraction of the phone-sized models tested. 3.1 GB.",
+            summary = "Best Hindi and best meeting/review extraction of the phone-sized models tested; used when the one above is not installed or the graphics chip cannot run it. 3.1 GB.",
             license = "Apache-2.0 (Google)",
             files = listOf(ModelFile("gemma-4-E2B-it-Q4_K_M.gguf", "$HF/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf",
                 "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8", 3_106_738_272))
@@ -58,7 +70,7 @@ object ModelCatalog {
         ),
         ModelSpec(
             id = "wake-tiny", kind = ModelKind.WAKE, recommended = true, title = "Whisper tiny (Q8)",
-            summary = "Writes requests spoken in English, which the streaming Hindi model cannot, and listens for \"Hey Deep\". 44 MB.",
+            summary = "Writes requests spoken in English, which the streaming Hindi model cannot, and listens for \"Hey Jeno\". 44 MB.",
             license = "MIT (OpenAI Whisper, whisper.cpp conversion)",
             files = listOf(ModelFile("ggml-tiny-q8_0.bin", "$HF/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q8_0.bin",
                 "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca", 43_537_433))

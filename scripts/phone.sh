@@ -13,7 +13,7 @@
 #                              --all-models download every model in the catalogue, not only the recommended set
 # Options for "test":          --models     copy the models to the app again (after reinstalling the app)
 #
-# The models (about 3.7 GB) are downloaded once into the phone's Download/DeepranjanAI folder and
+# The models (about 6 GB) are downloaded once into the phone's Download/DeepranjanAI folder and
 # verified against their published SHA-256. That is the only step that needs the internet.
 source "$(dirname "$0")/common.sh"
 
@@ -79,7 +79,7 @@ install_models() {
     mkdir -p "$MODELS"
     local free; free=$(df -Pk "$DL" 2>/dev/null | awk 'NR==2{print int($4/1048576)}')
     [ -n "$free" ] && [ "$free" -lt 9 ] && echo "Note: only about $free GB free on the phone. The models need about 4 GB in Download and 4 GB inside the app."
-    say "Models: download and verify (about 3.7 GB the first time; an interrupted download resumes)"
+    say "Models: download and verify (about 6 GB the first time; an interrupted download resumes)"
     command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true
     local args=(); [ "${1:-}" = "all" ] && args+=(--all)
     local dev; dev=$(connected)

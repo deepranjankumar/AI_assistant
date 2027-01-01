@@ -109,7 +109,7 @@ object Translit {
 
 /** "Hey Deep" at the start of what was heard. */
 object WakePhrase {
-    private val latin = Regex("^\\W*(hey|hay|hai|hei|he|hi|ey|eh|a|ae|e|are|arey|ok|okay)[\\s,.!-]+(deep|dip|dipu|deepu|dheep|dhip|deepak|dipak)\\b[\\s,.!?-]*", RegexOption.IGNORE_CASE)
+    private val latin = Regex("^\\W*(hey|hay|hai|hei|he|hi|ey|eh|a|ae|e|are|arey|ok|okay)[\\s,.!-]+(jeno|jenno|geno|gino|zeno|jino|jenu|jeeno|deep|dip|dipu|deepu|dheep|dhip)\\b[\\s,.!?-]*", RegexOption.IGNORE_CASE)
 
     /** @return whether the phrase was there, and what follows it (in the original script). */
     fun strip(text: String): Pair<Boolean, String> {
@@ -137,8 +137,12 @@ object WakePhrase {
         if (w.isEmpty()) return ""
         val k0 = NameMatcher.key(w[0])
         val k1 = w.getOrNull(1)?.let { NameMatcher.key(it) }
+        val name = listOf("jeno", "jino", "geno", "gino", "jenu", "jena", "ji", "je")
         val deep = listOf("dip", "di", "dipa", "dib", "tip")
         return when {
+            k1 != null && k0.length <= 4 && near(k1, name, 1) && k1.length <= 5 -> rest(w, 2)             // "हे जीनो ...", "के जेनो ..."
+            near(k0, listOf("hejeno", "hijeno", "ejeno", "hejino"), 1) || near(k0, name, 0) -> rest(w, 1)  // "हेजेनो ...", "जेनो ..."
+            // The earlier wake words, "हे दीप", said out of habit.
             k1 != null && k0.length <= 4 && near(k1, deep, 1) && k1.length <= 4 -> rest(w, 2)            // "खेत दीप ...", "के दीप ...", "यह दीपा ..."
             near(k0, listOf("hedip", "hidip", "hedi", "edip"), 1) || near(k0, listOf("dip", "dipa", "di"), 0) -> rest(w, 1)   // "हेदीप ...", "हेदी ...", "दीप ...", "दी ..."
             k0 in setOf("he", "hi", "e", "hei") -> rest(w, 1)                                               // "हे इसको ..."
@@ -161,12 +165,24 @@ object Confirmation {
         "nahi karna", "nahin karna", "mat lagao"
     )
 
+    // A yes or a no said with a word or two more ("हां कर दो", "नहीं रहने दो", "जी हाँ ठीक है"): the first word decides, and
+    // every other word must be one that only strengthens it. "हाँ लेकिन कल भेजना" is neither: it asks for something else.
+    private val yesFirst = setOf("yes", "ya", "yeah", "ok", "okay", "oke", "sure", "haan", "han", "ha", "haa", "ji", "theek", "thik", "bilkul", "sahi", "achha", "accha", "acha")
+    private val yesMore = yesFirst + setOf("hai", "kar", "karo", "do", "dijiye", "dijie", "kijiye", "kijie", "please", "pliz", "plij", "bhej", "bhejo", "send", "it", "call", "kol", "laga", "lagao")
+    private val noFirst = setOf("no", "nope", "nah", "nahi", "nahin", "nai", "na", "mat", "cancel", "kainsal", "kensal", "rehne", "rahne", "rahane", "chhodo", "chhod", "dont", "don't")
+    private val noMore = noFirst + setOf("ji", "abhi", "karo", "karna", "kar", "do", "dijiye", "dijie", "bhejo", "bhejna", "send", "it", "lagao", "koi", "baat", "hai", "please", "pliz", "plij", "now", "not")
+
     fun parse(text: String): Boolean? {
-        val t = Translit.words(text).joinToString(" ").replace("'", "")
-        val u = Translit.words(text).joinToString(" ")
+        val words = Translit.words(text)
+        val t = words.joinToString(" ").replace("'", "")
+        val u = words.joinToString(" ")
         return when {
             t in yes || u in yes -> true
             t in no || u in no -> false
+            words.size !in 2..5 -> null
+            // "जी नहीं", "नहीं रहने दो", "हाँ मत करो": a no anywhere among such words is a no.
+            (words[0] in noFirst || words[0] == "ji") && words.all { it in noMore } && words.any { it in noFirst } -> false
+            words[0] in yesFirst && words.all { it in yesMore } -> true
             else -> null
         }
     }
@@ -241,6 +257,8 @@ object DeviceCommandParser {
         val idx = w.indexOfFirst { it.l in replyWords }
         if (idx < 0) return null
         if (w.any { it.l in remindWords } || w.take(idx).any { it.l in questions }) return null
+        // "इसका जवाब क्या है", "जवाब बताओ", "how do I reply": asks about an answer, and does not order a reply to a message.
+        if (w.any { it.l in asksAbout }) return null
         val skip = pronouns + fillers + messageWords + lastWords + polite + setOf("ka", "ke", "ki", "par", "pe", "on")
         // "papa ko reply karo": the person stands before the verb.
         var to = w.take(idx).filter { it.l !in skip }
@@ -277,6 +295,8 @@ object DeviceCommandParser {
     private fun newMessage(w: List<Tok>): DeviceCommand? {
         val idx = w.indexOfFirst { it.l in messageWords || it.l in smsWords }
         if (idx < 0 || idx > 7) return null
+        // "text" is an order only as the first word ("text Rakesh ..."); elsewhere it is an ordinary word. A question is no order at all.
+        if ((w[idx].l == "text" && idx != 0) || w.any { it.l in asksAbout }) return null
         val before = w.take(idx); val after = w.drop(idx + 1)
         if (w.any { it.l in remindWords } || before.any { it.l in planning || it.l in notNames || it.l in aboutApp || it.l in thatWords }) return null
         val sms = w[idx].l in smsWords
@@ -309,10 +329,12 @@ object DeviceCommandParser {
         return if (n.isBlank()) null else DeviceCommand.Message(n, rest.dropWhile { it.l in thatWords }.text(), sms)
     }
 
+    private val asksAbout = setOf("kya", "kaise", "kyon", "kyun", "kaun", "kab", "batao", "bata", "bataiye", "what", "how", "why", "which", "explain", "samjhao", "matlab", "chahiye", "chahie")
+
     private fun email(w: List<Tok>): DeviceCommand? {
         val idx = w.indexOfFirst { it.l in mailWords }
         if (idx < 0) return null
-        if (w.any { it.l in remindWords }) return null
+        if (w.any { it.l in remindWords } || w.any { it.l in asksAbout }) return null
         val before = w.take(idx).filter { it.l !in fillers && it.l !in polite && it.l !in setOf("send", "write", "ek", "one") }
         val after = w.drop(idx + 1)
         val who: List<Tok>; val about: List<Tok>

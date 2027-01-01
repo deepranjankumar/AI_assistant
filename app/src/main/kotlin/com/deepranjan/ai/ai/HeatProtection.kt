@@ -12,7 +12,6 @@ import com.deepranjan.ai.core.device.HeatPolicy
 import com.deepranjan.ai.core.device.HeatReading
 import com.deepranjan.ai.data.SettingsStore
 import com.deepranjan.ai.meeting.MeetingRecordingService
-import com.deepranjan.ai.voice.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -39,8 +38,8 @@ object HeatProtection {
         limitC = { settings.get().heatLimitC },
         scope = scope,
         onStopped = { r, limit ->
-            // The wake-word listener checks every sound with a speech model, so it stops too.
-            WakeWordService.stop(context)
+            // The wake-word listener pauses itself and comes back when the phone has cooled. It used to be stopped
+            // here, and Android does not let it start again by itself: "Hey Jeno" stayed off until the app was opened.
             notify(context, "AI stopped: the phone is too hot", HeatPolicy.message(r, limit, cutOff = true))
         },
         onStuck = { r, limit ->

@@ -112,10 +112,30 @@ The last three need **Allow phone actions** and an unlocked phone.
 Several at once work too: "टॉर्च जला दो और पाँच मिनट का टाइमर लगाओ", "call papa and set an alarm for 6 am",
 "कल बैंक जाना है और परसों 5 बजे Verma से मिलना है".
 
+**Say it your own way.** The sentences above are examples, not a list you have to keep to. The usual
+wordings are understood at once by fixed rules. Anything else ("यार यहाँ कुछ दिख नहीं रहा, ज़रा उजाला कर दो",
+"शर्मा जी से बात करवा दो", "वो वीडियो वाला ऐप खोल दो") goes to the AI model, which is shown everything the phone
+can do and chooses what to do. That takes about two seconds instead of a fraction of one, and a small
+model on a phone sometimes chooses wrongly (about one request in ten, see TESTING.md), so it is trusted a
+little less: a message or an email it chose is opened for you to send. A call is placed at once, by a rule or
+by the model, and the name is said.
+
+**Plans that become goals.** "हे जेनो, मेरे को operating system का अच्छा roadmap बनाओ और मेरे goal में set कर दो" makes a
+step-by-step roadmap with the AI model on the phone and keeps it as a goal, with one task for each step and its weeks, one
+after another (Goals and Tasks show them). Asking for it "from GPT" or "from Gemini" is fine: the phone cannot reach them
+without the internet, so the assistant makes it itself.
+
+**Words it heard wrongly are read for what you meant.** Speech recognition often mishears names and English words said in
+Hindi ("GPT" written "गपीटी"). The AI model is told to work out what was most likely meant and act on that, rather than
+refuse or ask again.
+
 **Work you dictate is saved at once.** A spoken task ("कल बैंक जाना है", "Friday ko supplier ka payment karna
 hai"), a meeting with its day or hour ("Sharma ji se kal 5 baje milna hai") and a fact ("याद रखना कि Verma Traders
-को 45 दिन का credit मिलता है") are understood by rules and saved immediately, in your own words. Anything said with
-doubt, a condition, a "should I", or in the past still goes to the AI model, which takes several seconds. If you
+को 45 दिन का credit मिलता है") are understood by rules and saved immediately, in your own words. Work said
+without a day or an hour ("बैंक जाना है", "bluetooth chalu karna hai") could also be something to do on the phone
+now, so the AI model looks at it first, about two seconds: if it sees nothing to do on the phone, the task is
+saved in your own words. Anything said with doubt, a condition, a "should I", or in the past goes to the AI
+model as well. If you
 prefer English titles written by the model for everything, switch off **Settings > Phone actions > Save what I
 dictate at once**.
 
@@ -160,6 +180,10 @@ A question asked by voice is answered by voice only, in Hindi; the sheet shows t
 questions still get an English text as well.) If the answer takes more than about a second, it first says
 "एक मिनट, देख रहा हूँ".
 
+The model on the phone answers questions on any subject from what it knows, with no internet: facts, how
+something is done, business and tax, science, health, history, language. Only what changes from day to day
+(prices, news, weather) it cannot know, and it says so.
+
 **Questions on any subject** (how GST credit works, a capital city, how to word a letter) are answered by the AI
 model from what it knows. It is a small model that runs on the phone: it takes several seconds, it can be wrong,
 and for anything that changes daily (prices, rates, news, weather) it says it cannot check.
@@ -175,7 +199,7 @@ heard is always shown in quotes on the sheet.
   **Try it now** in Settings opens the same sheet.
 - The first request after a while is slower, because the speech model has to be loaded.
 
-## Phone actions and "Hey Deep"
+## Phone actions and "Hey Jeno"
 
 Switch on **Settings > Phone actions > Allow phone actions**, then allow what you want to use:
 Contacts and Phone for calls, notification access for WhatsApp messages. All of it is off until
@@ -205,12 +229,12 @@ Names: it matches what you say to your contacts by sound, in Hindi or English ("
 not in the contact ("boss"), it asks once who that is and remembers. You can also set these under
 **Settings > Phone actions > What you call people**.
 
-**"Hey Deep" (optional, off by default).** The assistant button above is the recommended way: it
+**"Hey Jeno" (optional, off by default).** The assistant button above is the recommended way: it
 needs no always-on microphone. If you want fully hands-free use anyway, switch on **Listen for
-"Hey Deep"** and you can speak without touching the phone: "Hey Deep, call papa". (An iPhone hears
+"Hey Jeno"** and you can speak without touching the phone: "Hey Jeno, call papa". (An iPhone hears
 "Hey Siri" with a special low-power chip. Android keeps that chip for the phone's built-in
 assistant, so an app like this one can only listen by keeping the microphone open.) Say the wake words and the request in one go, or say
-"Hey Deep", wait for the beep, then speak. It answers aloud in Hindi and, when it asks a question,
+"Hey Jeno", wait for the beep, then speak. It answers aloud in Hindi and, when it asks a question,
 beeps and listens for your yes or no. If Deepranjan AI is the phone's assistant app and the phone is
 unlocked, the same sheet opens as with the assistant button. On a locked phone, or with the screen
 off, it answers by voice only and does not read or send messages.
@@ -333,7 +357,7 @@ When the battery reaches that temperature:
 
 1. Whatever the AI is doing (an answer, a transcription, a meeting report, tuning) is stopped at
    once. Checks happen every three seconds while the AI works.
-2. The models are unloaded from memory, and "Hey Deep" listening is stopped if it was on (it
+2. The models are unloaded from memory, and "Hey Jeno" listening is stopped if it was on (it
    starts again the next time you open the app after the phone has cooled).
 3. You get a notification that says what was measured. If you were talking to the assistant, it
    tells you in Hindi that the phone is too hot.

@@ -48,7 +48,7 @@ object Notifications {
         ch(CH_RECORDING, "Meeting recording", NotificationManager.IMPORTANCE_LOW, "Shown for as long as a meeting is being recorded")
         ch(CH_WORK, "Background work", NotificationManager.IMPORTANCE_LOW, "Model downloads and meeting processing")
         ch(CH_HEAT, "Heat protection", NotificationManager.IMPORTANCE_DEFAULT, "Tells you when the AI was stopped because the phone became too hot")
-        ch(CH_LISTENING, "Listening for \"Hey Deep\"", NotificationManager.IMPORTANCE_LOW, "Shown for as long as the microphone is listening for the wake words")
+        ch(CH_LISTENING, "Listening for \"Hey Jeno\"", NotificationManager.IMPORTANCE_LOW, "Shown for as long as the microphone is listening for the wake words")
     }
 
     fun canPost(context: Context): Boolean =

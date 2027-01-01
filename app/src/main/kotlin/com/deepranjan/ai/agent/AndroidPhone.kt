@@ -70,7 +70,7 @@ class AndroidDialer(private val context: Context) : PhoneDialer {
     override fun call(number: String): Boolean {
         if (!allowed()) return false
         return runCatching {
-            // TelecomManager works from the background (for "Hey Deep" with the screen off), unlike starting the dialler's screen.
+            // TelecomManager works from the background (for "Hey Jeno" with the screen off), unlike starting the dialler's screen.
             context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
             true
         }.getOrDefault(false)
@@ -83,7 +83,7 @@ class AndroidMail(private val context: Context) : MailComposer {
         val uri = Uri.parse("mailto:" + Uri.encode(to) + "?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body))
         val intent = Intent(Intent.ACTION_SENDTO, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // Android lets an app open another app's screen only while it is itself on screen. From the
-        // background ("Hey Deep" with the phone locked) a notification is left to tap instead.
+        // background ("Hey Jeno" with the phone locked) a notification is left to tap instead.
         if ((context.applicationContext as? App)?.inForeground == true && runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
         val tap = PendingIntent.getActivity(context, 7001, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, Notifications.CH_REMINDER)

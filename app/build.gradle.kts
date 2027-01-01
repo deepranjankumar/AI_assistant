@@ -28,8 +28,8 @@ android {
         applicationId = "com.deepranjan.ai"
         minSdk = 31
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.8.1"
+        versionCode = 20
+        versionName = "1.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
@@ -135,6 +135,8 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":engine"))
     implementation(files(sherpaAar))
+    // LiteRT-LM (Google AI Edge): runs the language model on the phone's graphics chip. See ai/LiteRtModel.kt.
+    implementation(libs.litertlm)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

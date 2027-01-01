@@ -94,7 +94,10 @@ class SecurityAndModelsTest {
             assertTrue("${f.name} size", f.bytes > 10_000)          // the smallest real file is a 20 kB word list
             assertEquals(f.name.endsWith(".tar.bz2"), f.archive)
         }
-        for (k in listOf(ModelKind.LLM, ModelKind.EMBEDDING, ModelKind.STT, ModelKind.TTS)) assertEquals("one recommended $k", 1, ModelCatalog.all.count { it.kind == k && it.recommended })
+        for (k in listOf(ModelKind.EMBEDDING, ModelKind.STT, ModelKind.TTS)) assertEquals("one recommended $k", 1, ModelCatalog.all.count { it.kind == k && it.recommended })
+        // Two language models are recommended: the one for the graphics chip, which is used when it is there, and the
+        // GGUF file that runs where that one cannot (and on the laptop, for the tests with real models).
+        assertEquals(listOf(ModelCatalog.LITERT_LLM_ID, "llm-gemma4-e2b"), ModelCatalog.all.filter { it.kind == ModelKind.LLM && it.recommended }.map { it.id })
         assertTrue("nothing is installed straight after installation", ModelCatalog.all.none { models.isInstalled(it) })
     }
 

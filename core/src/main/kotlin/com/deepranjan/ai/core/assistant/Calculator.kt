@@ -153,7 +153,7 @@ object Calculator {
     private val askingHowMuch = Regex("(कितना|कितनी|कितने|kitna|kitni|kitne)\\s+(है|हैं|hai|hain)\\s*$")
     /** Small words that may stand in a spoken sum. Anything else in plain arithmetic means it is not one. */
     private val filler = set("कितना", "कितने", "कितनी", "होता", "होती", "होते", "होगा", "होगी", "होंगे", "है", "हैं", "हुआ", "बताओ", "बताइए", "बता", "दो", "करो", "कर", "करके", "का", "के", "की", "को", "से", "में",
-        "पर", "और", "तो", "क्या", "जवाब", "what", "is", "are", "how", "much", "equals", "equal", "=", "kitna", "kitne", "kitni", "hota", "hoga", "hai", "hain", "batao", "bata", "do", "karo", "kar", "ka", "ke",
+        "पर", "और", "तो", "क्या", "जवाब", "इसे", "ise", "what", "is", "are", "how", "much", "equals", "equal", "=", "kitna", "kitne", "kitni", "hota", "hoga", "hai", "hain", "batao", "bata", "do", "karo", "kar", "ka", "ke",
         "ki", "ko", "se", "me", "mein", "par", "aur", "to", "kya", "calculate", "बराबर", "by", "the", "of", "and", "please", "tell", "me", "दीजिए", "dijiye")
 
     private val sumWords: Set<String> by lazy { filler + percent + gst + discount + interest + years + months + inside + plus + minus + times + divide + profit + buy + sell +

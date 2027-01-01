@@ -71,6 +71,9 @@ class AssistActivity : ComponentActivity() {
     data class Ui(val phase: VoiceTurn.Phase = VoiceTurn.Phase.LISTENING, val heard: String = "", val answer: String = "", val asks: Boolean = false, val yesNo: Boolean = false, val note: String = "")
 
     private val ui = MutableStateFlow(Ui())
+    /** What the assistant said last; when it asked something, the next words are the answer to it. */
+    @Volatile private var lastSpoken = ""
+    private fun askedBack() = lastSpoken.trim().let { it.endsWith("?") || it.endsWith("？") }
     private var job: Job? = null
     private val graph get() = (application as App).graph
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -85,6 +88,8 @@ class AssistActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lastStarted = System.currentTimeMillis()
+        // The sheet opens for a new request: a question left open earlier does not wait for it.
+        graph.cancelQuestions()
         setContent {
             val settings by graph.settings.flow.collectAsState(initial = null)
             val s by ui.collectAsState()
@@ -106,11 +111,18 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
-    /** The button was pressed (or "Hey Deep" said) again while the sheet is open: a new request, not the old one. */
+    /** The button was pressed (or "Hey Jeno" said) again while the sheet is open: a new request, not the old one. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         lastStarted = System.currentTimeMillis()
         graph.cancelQuestions()
+        // Asked for in the very moment this sheet closes itself: a request begun here would die with the sheet a
+        // third of a second later (seen on the user's phone). A fresh sheet takes it.
+        if (isFinishing || isDestroyed) {
+            graph.note("asked for while the sheet was closing: it opens again")
+            runCatching { startActivity(intent(applicationContext)) }
+            return
+        }
         start()
     }
 
@@ -127,7 +139,7 @@ class AssistActivity : ComponentActivity() {
 
     /**
      * One spoken request. [typed] is used by the Yes / No buttons, which answer without the
-     * microphone; [spoken] is a request that was already heard, after "Hey Deep".
+     * microphone; [spoken] is a request that was already heard, after "Hey Jeno".
      */
     private fun begin(typed: String? = null, spoken: String? = null) {
         job?.cancel()
@@ -146,52 +158,82 @@ class AssistActivity : ComponentActivity() {
                 listen = listen@{ what ->
                     if (left) return@listen ""                     // the sheet is no longer on screen: nothing listens
                     val more = what == VoiceTurn.For.FOLLOW_UP
-                    if (!more) { chime(); delay(180) }      // the beep must not be recorded as speech
+                    graph.note("listening (${what.name.lowercase().replace('_', ' ')})")
+                    // "Speak now" is sounded when something really listens: with the phone's own recognition that is a
+                    // second after it is asked, and a first word spoken into that second was lost.
+                    var chimed = more
                     // The phone's own recogniser first: it writes the words while they are spoken. When the phone has
                     // none, or not this language, the app's own models listen instead.
                     val settingsNow = graph.settings.get()
                     if (settingsNow.phoneSpeech) {
                         val tag = if (settingsNow.sttLanguage == "en") "en-IN" else "hi-IN"
-                        val heard = com.deepranjan.ai.voice.MicArbiter.foreground { graph.phoneSpeech.listen(tag) { soFar -> ui.update { it.copy(heard = soFar) } } }
+                        val heard = com.deepranjan.ai.voice.MicArbiter.foreground { graph.phoneSpeech.listen(tag, quietLimitMs = if (more) FOLLOW_UP_QUIET_MS else REQUEST_QUIET_MS, onReady = { if (!chimed) { chimed = true; chime() } }) { soFar -> ui.update { it.copy(heard = soFar) } } }
                         if (heard != null) {
-                            graph.note("heard by the phone's own recognition: \"$heard\"")
+                            graph.note("heard by the phone's own recognition (${graph.phoneSpeech.how}): \"$heard\"")
+                            // After an answer, talk in the room is not a request.
+                            if (more && heard.isNotBlank() && !askedBack() && !com.deepranjan.ai.core.assistant.FollowUp.meant(heard, java.time.LocalDateTime.now(), 0)) { graph.note("not taken as a request: it was not said to the assistant"); return@listen "" }
                             if (heard.isNotBlank()) { window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM); ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING) }
                             return@listen heard
                         }
+                        graph.phoneSpeech.why.takeIf { it.isNotEmpty() && it != toldWhy }?.let { toldWhy = it; graph.note("the phone's own recognition is not used: $it") }
+                        // Whether the phone has the language by now is looked at beside this request; fetching it is left to the app's own screen.
+                        graph.scope.launch { runCatching { graph.phoneSpeech.makeSure(tag, fetch = false, tell = graph::note) } }
                     }
+                    if (!chimed) { chimed = true; chime(); delay(180) }      // the beep must not be recorded as speech
                     // With the fast speech model the sentence is read in every pause: a complete request ends the
                     // recording after half a second, anything else is given time to go on.
                     val request = what == VoiceTurn.For.REQUEST || more
                     val quick = request && graph.ai.fastSpeech()
                     var early: String? = null
-                    val pcm = graph.recorder.record(maxSeconds = 60, silenceSeconds = if (quick) com.deepranjan.ai.voice.CommandRecorder.PATIENT_SILENCE_SECONDS else com.deepranjan.ai.voice.CommandRecorder.END_SILENCE_SECONDS,
+                    val pcm = graph.recorder.record(maxSeconds = if (more) 20 else 60, silenceSeconds = if (quick) com.deepranjan.ai.voice.CommandRecorder.PATIENT_SILENCE_SECONDS else com.deepranjan.ai.voice.CommandRecorder.END_SILENCE_SECONDS,
                         shortAnswer = !request, waitMs = if (more) FOLLOW_UP_MS else 8_000,
                         complete = if (!quick) null else { soFar ->
-                            // Only a short order ends the recording early. A long or dictated sentence gets the long pause.
-                            if (soFar.size > 16_000 * 6) false else {
-                                val text = runCatching { graph.ai.transcribeCommand(soFar).text }.getOrDefault("")
-                                com.deepranjan.ai.core.assistant.LongSpeech.shortAndComplete(text, java.time.LocalDateTime.now()).also { if (it) early = text }
+                            // A short order ends the recording at once, a finished question a little later. A long or dictated sentence gets the long pause.
+                            if (soFar.size > 16_000 * 8) -1 else {
+                                val text = runCatching { graph.ai.glance(soFar) }.getOrDefault("")
+                                when {
+                                    com.deepranjan.ai.core.assistant.LongSpeech.shortAndComplete(text, java.time.LocalDateTime.now()) -> { early = text; 0 }
+                                    com.deepranjan.ai.core.assistant.LongSpeech.finishedQuestion(text) -> { early = text; QUESTION_EXTRA_MS }
+                                    else -> -1
+                                }
                             }
                         })
-                    if (pcm.isEmpty()) "" else {
+                    val level = graph.recorder.speechLevel
+                    if (!more) requestLevel = level
+                    if (pcm.isEmpty()) { graph.note("nothing was heard"); "" }
+                    else if (more) {
+                        // After an answer the microphone hears whoever is talking in the room. Only a request is taken.
+                        val text = graph.ai.transcribeCommand(pcm).text
+                        graph.note("heard after the answer, ${pcm.size / 16_000} s of sound at ${"%.0f".format(if (requestLevel > 0f) level * 100 / requestLevel else 100f)}% of the request's loudness: \"$text\"")
+                        if (askedBack() || com.deepranjan.ai.core.assistant.FollowUp.meant(text, java.time.LocalDateTime.now(), pcm.size / 16_000, if (requestLevel > 0f) level / requestLevel else 1f)) {
+                            window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING)
+                            text
+                        } else { graph.note("not taken as a request: it was not said to the assistant"); "" }
+                    } else {
                         window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)      // "got it", before the words are known
                         ui.value = ui.value.copy(phase = VoiceTurn.Phase.WORKING)
                         val t0 = android.os.SystemClock.elapsedRealtime()
-                        (early ?: graph.ai.transcribeCommand(pcm).text).also {
+                        // What was read in a pause counts only when that pause ended the recording: after it the speaker may have gone on.
+                        (early?.takeIf { graph.recorder.endedEarly } ?: graph.ai.transcribeCommand(pcm).text).also {
                             graph.note("heard by the app's models, ${pcm.size / 16_000} s of sound written in ${android.os.SystemClock.elapsedRealtime() - t0} ms: \"$it\"")
                         }
                     }
                 },
-                handle = { said, sentence ->
+                handle = { said0, sentence ->
                     val t0 = android.os.SystemClock.elapsedRealtime()
+                    // The answer to a question the assistant asked ("कौन सा गाना?" - "खेसारी लाल का बजाओ") is read together with it.
+                    val said = lastSpoken.takeIf { askedBack() && it.isNotBlank() }?.let { "$it $said0" } ?: said0
+                    lastSpoken = ""
                     graph.assistant.handle(said, viaVoice = typed == null, onSentence = sentence) { soFar -> ui.update { it.copy(answer = soFar) } }.also {
-                        graph.note("answer after ${android.os.SystemClock.elapsedRealtime() - t0} ms (${graph.assistant.lastRoute}): ${it.speechHi.take(70)}")
+                        lastSpoken = it.speechHi
+                        graph.note("answer after ${android.os.SystemClock.elapsedRealtime() - t0} ms (${graph.assistant.lastRoute}), ${it.speechHi.count { c -> c == '।' || c == '?' || c == '!' }.coerceAtLeast(1)} sentences: ${it.speechHi.take(500)}")
                     }
                 },
                 speak = {
                     val t0 = android.os.SystemClock.elapsedRealtime()
                     val ok = graph.speaker.speak(it)
-                    graph.note(if (ok) "spoken in ${android.os.SystemClock.elapsedRealtime() - t0} ms" else "COULD NOT SPEAK (no voice, or the voice failed)")
+                    graph.note(if (ok) "spoken in ${android.os.SystemClock.elapsedRealtime() - t0} ms (${graph.speaker.how})" else "COULD NOT SPEAK (no voice, or the voice failed)")
                     if (!ok) ui.update { u -> u.copy(note = "I could not say this aloud. Install the Hindi voice: Settings > AI models > Hindi voice.") }
                     ok
                 },
@@ -199,9 +241,14 @@ class AssistActivity : ComponentActivity() {
                 followUps = typed == null && graph.settings.get().followUps,
                 onState = { st -> ui.value = Ui(st.phase, st.heard, st.answer, st.asksConfirmation, st.yesNo) }
             )
-            val end = try { turn.run(typed ?: spoken) } catch (e: CancellationException) { throw e } catch (e: Exception) { VoiceTurn.State(VoiceTurn.Phase.DONE, answer = "Something went wrong: ${e.message ?: e.javaClass.simpleName}") }
+            val end = try { turn.run(typed ?: spoken) } catch (e: CancellationException) { graph.note("this request was given up for a new one, or the sheet was closed"); throw e } catch (e: Exception) {
+                graph.note("FAILED: ${e.javaClass.simpleName}: ${e.message}")
+                VoiceTurn.State(VoiceTurn.Phase.DONE, answer = "Something went wrong: ${e.message ?: e.javaClass.simpleName}")
+            }
             ui.value = Ui(VoiceTurn.Phase.DONE, end.heard, end.answer, end.asksConfirmation, end.yesNo)
             // Leave the answer readable for a moment, then get out of the way. A question that is still open keeps the sheet up.
+            // Never close on a voice that is still speaking.
+            while (com.deepranjan.ai.voice.MicArbiter.speaking) delay(150)
             if (!end.asksConfirmation) { delay(if (end.answer.length > 160) 9000 else 4500); finish() }
         }
     }
@@ -210,9 +257,13 @@ class AssistActivity : ComponentActivity() {
     private fun getReady() {
         audio.requestAudioFocus(focus)                  // music pauses, so that it is neither recorded nor spoken over
         graph.scope.launch { runCatching { graph.speaker.prepare() } }
-        // The language model is not made ready here any more: most requests never need it, and on a phone
-        // with two fast cores loading it took those cores away from the speech model the user is waiting for.
-        graph.scope.launch { graph.ai.prepareToHear() }
+        graph.scope.launch {
+            graph.ai.prepareToHear()
+            // The language model is got ready after the speech model, and gives way to it whenever the speaker pauses:
+            // on a phone with two fast cores it must not take them from the words the user is waiting for. Once it has
+            // a saved copy of its instructions this is a moment's work.
+            runCatching { graph.assistant.getReadyToAnswer() }
+        }
     }
 
     /** The orb always gives the user the turn: finish speaking now, or interrupt the assistant and speak. */
@@ -223,15 +274,27 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
+    /** How loud the request itself was; what is heard after the answer is compared with it. */
+    @Volatile private var requestLevel = 0f
+    /** The reason the phone's own recognition was not used, once it has been written into the record. */
+    private var toldWhy = ""
+
     /** Another app came to the front while an answer was being worked out or spoken; that answer is finished, but nothing listens any more. */
     @Volatile private var left = false
 
-    override fun onStart() { super.onStart(); showing = true; left = false }
+    override fun onStart() { super.onStart(); onScreen = java.lang.ref.WeakReference(this); showing = true; left = false }
 
     override fun onStop() {
         super.onStop()
+        if (isChangingConfigurations) { showing = false; return }
+        // A newer sheet is on screen already: this one only goes away. The microphone, the recogniser and the voice
+        // belong to the app as a whole, and stopping them here would stop the new sheet's request.
+        if (onScreen.get().let { it != null && it !== this }) {
+            job?.cancel()
+            if (!isFinishing) finish()
+            return
+        }
         showing = false
-        if (isChangingConfigurations) return
         // Leaving the screen ends the listening: nothing listens in the background.
         graph.recorder.stop(); graph.phoneSpeech.stop()
         val listening = ui.value.phase.let { it == VoiceTurn.Phase.LISTENING || it == VoiceTurn.Phase.WAITING_FOR_ANSWER || it == VoiceTurn.Phase.FOLLOW_UP }
@@ -286,10 +349,17 @@ class AssistActivity : ComponentActivity() {
     companion object {
         /** How long it stays ready for the next request after an answer. */
         private const val FOLLOW_UP_MS = 5_000
+        /** The phone's own recognition: how long it may go without writing a word before listening ends. */
+        private const val FOLLOW_UP_QUIET_MS = 6_000L
+        private const val REQUEST_QUIET_MS = 9_000L
+        /** A question that sounds finished ends the recording after this much more quiet: people go on after a question more often than after an order. */
+        private const val QUESTION_EXTRA_MS = 350
         /** When the sheet was last opened; lets the acceptance run confirm that the assistant gesture reached it. */
         @Volatile var lastStarted = 0L
         /** Whether the sheet is on screen right now. */
         @Volatile var showing = false
+        /** The sheet that is on screen now. An older one that is still going away must leave the shared microphone alone. */
+        @Volatile private var onScreen = java.lang.ref.WeakReference<AssistActivity>(null)
         fun intent(context: Context) = Intent(context, AssistActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
     }

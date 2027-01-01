@@ -71,6 +71,13 @@
         android:supportsRtl="true"
         tools:targetApi="36">
 
+        <!-- The graphics chip's own library, which the language model's runtime (LiteRT-LM) uses when the phone has it.
+             Without these lines Android does not let an app load it, and the model runs on the processor instead. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-car.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
+
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -141,7 +148,7 @@
             android:name=".meeting.MeetingRecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
-        <!-- Listens for "Hey Deep" only while the user has switched it on; its notification stays visible. -->
+        <!-- Listens for "Hey Jeno" only while the user has switched it on; its notification stays visible. -->
         <service
             android:name=".voice.WakeWordService"
             android:exported="false"
@@ -160,6 +167,17 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+        <!-- Presses play in a music app when asked for a song (accessibility service, switched on by the user in system settings). -->
+        <service
+            android:name=".agent.PlayTapper"
+            android:label="@string/play_tapper_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/play_tapper" />
         </service>
         <!-- WorkManager's own service, used for model downloads and meeting processing. -->
         <service

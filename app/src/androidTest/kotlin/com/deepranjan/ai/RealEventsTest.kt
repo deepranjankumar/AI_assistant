@@ -39,6 +39,13 @@ class RealEventsTest {
         }
     }
 
+    /** Installs the model files copied to the device's import folder, checking each against its published checksum, as the Models screen does. */
+    @Test fun installCopiedModels() = runBlocking<Unit> {
+        assumeTrue(Build.HARDWARE.contains("ranchu") || Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
+        graph.models.importPushedFiles().forEach { Log.i("REAL", "model: $it") }
+        graph.models.refresh()
+    }
+
     @Test fun whatIsAskedForReallyHappens() = runBlocking<Unit> {
         assumeTrue("it changes alarms, volume and records: an emulator only", Build.HARDWARE.contains("ranchu") || Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk_gphone"))
         graph.settings.update { it.copy(phoneActions = true) }

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Deepranjan AI</string>
+    <string name="play_tapper_label">Deepranjan AI: press play</string>
+    <string name="play_tapper_description">When you ask the assistant to play a song, it opens YouTube, YouTube Music, Spotify or another music app, searches, and presses the matching result so that it plays. When you ask it to ask ChatGPT or Gemini, it types your question into that app and reads the answer back to you. It works only inside those apps, only right after you ask, and keeps nothing.</string>
 </resources>

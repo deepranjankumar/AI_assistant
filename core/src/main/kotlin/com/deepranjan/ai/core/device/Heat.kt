@@ -30,7 +30,11 @@ class DeviceTooHotException(message: String) : Exception(message)
  */
 object HeatPolicy {
     const val OFF = 0
-    const val DEFAULT_LIMIT_C = 42
+    /**
+     * 46: the battery of a phone that is charging, or in use on a warm day, is at 40 to 43 degrees as a matter of
+     * course. With the limit at 42 the assistant refused to work for most of such a day.
+     */
+    const val DEFAULT_LIMIT_C = 46
     const val COOL_DOWN_C = 3
     const val SYSTEM_SEVERE = 3
     /** The limits offered in Settings. [OFF] leaves only Android's own heat level in force. */
@@ -114,6 +118,16 @@ class HeatGuard(
     suspend fun check() {
         val (hot, r, limit) = evaluate()
         if (hot) throw DeviceTooHotException(HeatPolicy.message(r, limit, cutOff = false))
+    }
+
+    /**
+     * For light work that somebody is waiting for (writing down a spoken request: a second of work): refused only
+     * when Android itself reports the phone as hot, not by the battery limit. Refusing it at the limit left the
+     * assistant deaf on a warm phone, where it could still have told the time or set an alarm.
+     */
+    fun checkSystemOnly() {
+        val r = read()
+        if (r.systemLevel >= HeatPolicy.SYSTEM_SEVERE) throw DeviceTooHotException(HeatPolicy.message(r, HeatPolicy.OFF, cutOff = false))
     }
 
     /** For work that watches the temperature itself (the wake-word listener): records that it stopped and tells the user. */

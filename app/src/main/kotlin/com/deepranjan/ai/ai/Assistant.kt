@@ -2,6 +2,7 @@ package com.deepranjan.ai.ai
 
 import com.deepranjan.ai.agent.DeviceAgent
 import com.deepranjan.ai.agent.QuickAgent
+import com.deepranjan.ai.core.agent.Tools
 import com.deepranjan.ai.core.device.DeviceTooHotException
 import com.deepranjan.ai.core.agent.WakePhrase
 import com.deepranjan.ai.core.assistant.Calculator
@@ -21,6 +22,7 @@ import com.deepranjan.ai.core.llm.LlmMessage
 import com.deepranjan.ai.core.llm.LlmRequest
 import com.deepranjan.ai.core.llm.LlmUnavailableException
 import com.deepranjan.ai.core.llm.Prompts
+import com.deepranjan.ai.core.llm.LlmEngine
 import com.deepranjan.ai.core.memory.ContextBuilder
 import com.deepranjan.ai.core.model.Goal
 import com.deepranjan.ai.core.model.Meeting
@@ -74,15 +76,31 @@ class Assistant(
     /**
      * Gets the language model ready before the first request: loads it and has it read the fixed
      * command instructions, so that the user's first sentence is answered as fast as later ones.
-     * Called when the Assistant screen opens. Does nothing when no model is installed.
+     * Called when the Assistant screen opens. Does nothing when no model is installed. The reading is a quarter of a
+     * minute on the phone's two fast cores, so it is done once and a copy is kept, as for spoken questions: opening
+     * the screen again costs a moment, and does not hold the model while somebody is about to speak.
      */
     suspend fun warmUp() {
         if (!ai.llmAvailable()) return
-        val name = settings.get().planner.userName
-        runCatching {
-            ai.warmLlm(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser("ok", LocalDateTime.now()))),
-                maxTokens = 1, temperature = 0f))
-        }
+        val system = Prompts.intentSystem(settings.get().planner.userName)
+        ai.learn(system, LlmRequest(listOf(LlmMessage.system(system), LlmMessage.user(Prompts.intentUser("ok", LocalDateTime.now()))), maxTokens = 1, temperature = INTENT_TEMPERATURE))
+    }
+
+    /** The part of the spoken-answer prompt that is the same for every question: the model reads it once and keeps a copy. */
+    private fun fixedPart(system: String) = Prompts.fixedPart(system)
+
+    private suspend fun voicePrompt(advice: Boolean, now: LocalDateTime, context: String): String =
+        settings.get().planner.let { Prompts.voiceSystem(it.userName, it.userNameHi, now, context, advice) }
+
+    /**
+     * Gets the language model ready for a spoken question: loaded, and with its instructions read. Called when the
+     * assistant is opened, so that it happens while the user is still speaking. The first time ever this is a
+     * quarter of a minute of reading; from then on a saved copy is put back in a moment.
+     */
+    suspend fun getReadyToAnswer() {
+        if (!ai.llmAvailable()) return
+        val system = voicePrompt(advice = false, LocalDateTime.now(), ContextBuilder.NOTHING_RELATED)
+        ai.learn(fixedPart(system), LlmRequest(listOf(LlmMessage.system(system), LlmMessage.user("ok")), maxTokens = 1, temperature = ANSWER_TEMPERATURE))
     }
 
     private sealed interface Pending {
@@ -103,8 +121,9 @@ class Assistant(
      *   being written. When it was called at all, the whole of [AssistantReply.speechHi] went through it.
      */
     suspend fun handle(text: String, viaVoice: Boolean, now: LocalDateTime = LocalDateTime.now(), onSentence: ((String) -> Unit)? = null, onPartial: (String) -> Unit = {}): AssistantReply {
-        // "Hey Deep, ..." is how the assistant is addressed; it is not part of the request.
-        val said = WakePhrase.strip(text.trim()).let { (had, rest) -> if (had && rest.isBlank()) "" else rest }
+        // "Hey Jeno, ..." is how the assistant is addressed; it is not part of the request.
+        // Abbreviations that were written letter by letter are put back together ("जी एस टी" is "GST").
+        val said = com.deepranjan.ai.core.assistant.ByEar.fix(com.deepranjan.ai.core.assistant.SpokenLetters.join(WakePhrase.strip(text.trim()).let { (had, rest) -> if (had && rest.isBlank()) "" else rest }))
         if (said.isEmpty()) return AssistantReply("I did not catch anything.", "मुझे कुछ सुनाई नहीं दिया।")
         repo.addChat(true, said, "", now)
         val reply = try {
@@ -127,7 +146,10 @@ class Assistant(
         val source = if (viaVoice) Source.VOICE else Source.USER
 
         // Several things in one sentence: "टॉर्च जला दो और पाँच मिनट का टाइमर लगाओ".
-        if (viaVoice && pending == null && agent?.hasPending != true && quick?.hasPending != true) (SeveralRequests.split(said, now, s.instantDictation) ?: LongSpeech.clauses(said, now).takeIf { !inParts })?.let { parts ->
+        // A sentence that is clearly several requests is never the answer to a question left open: that question is dropped.
+        val several = if (viaVoice && pending == null) SeveralRequests.split(said, now, s.instantDictation) else null
+        if (several != null) { agent?.cancelPending(); quick?.cancelPending() }
+        if (viaVoice && pending == null && agent?.hasPending != true && quick?.hasPending != true) (several ?: LongSpeech.clauses(said, now).takeIf { !inParts })?.let { parts ->
             val done = ArrayList<AssistantReply>()
             val outer = inParts
             inParts = true
@@ -144,12 +166,19 @@ class Assistant(
                 speechHi = done.joinToString(" ") { it.speechHi })
         }
 
+        // Who understands the request. A short, plain one ("टॉर्च जला दो", "बैटरी कितनी है") is read by the rules, at once.
+        // Anything longer is understood by the model, which sees everything the phone can do and picks what was meant:
+        // the rules had read "रापीडो बुक करो प्रीमियम हाइड से मेरिल तक" as a person to call. Parts of a sentence that was
+        // taken apart were each understood by the rules already.
+        val byRules = inParts || said.trim().split(Regex("\\s+")).count { it.isNotBlank() } <= RULES_MAX_WORDS || !ai.llmAvailable()
+        if (!byRules) lastRoute = "left to the model"
+
         // 0. Something to do on the phone itself (call, message, email), or the answer to a question about one.
         if (agent != null && (agent.hasPending || pending == null)) {
-            agent.handle(said)?.let { lastRoute = "phone action, by rules"; return it }
+            agent.handle(said, rules = byRules)?.let { lastRoute = "phone action, by rules"; return it }
         }
         if (quick != null && (quick.hasPending || (pending == null && agent?.hasPending != true))) {
-            quick.handle(said, now)?.let { lastRoute = "everyday request, by rules"; return it }
+            quick.handle(said, now, rules = byRules)?.let { lastRoute = "everyday request, by rules"; return it }
         }
 
         // A sum: worked out exactly, at once, typed or spoken.
@@ -173,21 +202,55 @@ class Assistant(
             }
         }
 
+        // A greeting, thanks, "how are you": answered at once. The model took eight seconds over it on the phone.
+        com.deepranjan.ai.core.assistant.SmallTalk.kind(said)?.let { kind ->
+            lastRoute = "small talk, by rules"
+            val (en, hi) = com.deepranjan.ai.core.assistant.SmallTalk.answer(kind, nameHi, HindiSpeech.greeting(now.toLocalTime(), nameHi))
+            return AssistantReply(en, hi)
+        }
+
+        // A bare "हाँ", "ठीक है" or "नहीं रहने दो" with nothing left open: there is nothing to do and nothing to think about.
+        // On the phone the model took ten seconds to ask back what was meant.
+        com.deepranjan.ai.core.agent.Confirmation.parse(said)?.let { yes ->
+            lastRoute = "a yes or no with nothing open, by rules"
+            return if (yes) AssistantReply("Yes? Tell me what to do.", "जी $nameHi, बताइए क्या करना है?") else AssistantReply("All right.", "ठीक है $nameHi।", endsTurn = true)
+        }
+
         // 2. Understand the request: at once when a spoken request leaves no doubt, otherwise with the model
         //    when one is installed, by keywords when not. (Typed requests always get the model's English titles.)
         val byWording = if (viaVoice) FastPath.parse(said, now, s.instantDictation) else null
         lastRoute = if (byWording != null) "understood by its wording as ${byWording.type}" else "read by the model"
+        // "bluetooth chalu karna hai": work to note, or something to do on the phone now? The wording cannot tell. The
+        // model has the first say; when it names nothing to do on the phone, the note is taken.
+        if (viaVoice && byWording == null && s.instantDictation && ai.llmAvailable()) FastPath.likely(said, now)?.let { note ->
+            return try { grounded(said, now, onSentence, onPartial, otherwise = note) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                // The model could not be asked (too warm, no memory): what was dictated is not lost for that.
+                lastRoute = "work to note, by its wording; the model could not be asked"
+                carryOut(note, said, source, now, nameHi, onSentence, onPartial, mayAnswer = false)
+            }
+        }
         // Spoken, and no rule fits: the model answers straight away. Having it first say what kind of sentence this
         // is took a quarter of a minute on the phone before the answer even began.
         val intent: ParsedIntent = byWording ?: if (viaVoice && s.instantDictation && ai.llmAvailable()) RuleIntentParser.parse(said, now).copy(type = IntentType.CHAT)
         else if (ai.llmAvailable()) {
             val out = ai.withLlm("Understanding") { llm ->
                 llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.intentSystem(name)), LlmMessage.user(Prompts.intentUser(said, now))),
-                    maxTokens = 160, temperature = 0.1f, jsonSchema = Prompts.intentSchema)).text
+                    maxTokens = 160, temperature = INTENT_TEMPERATURE, jsonSchema = Prompts.intentSchema)).text
             }
             IntentInterpreter.fromModelOutput(out, said, now) ?: RuleIntentParser.parse(said, now)
         } else RuleIntentParser.parse(said, now)
 
+        return carryOut(intent, said, source, now, nameHi, onSentence, onPartial)
+    }
+
+    /**
+     * Does what was understood. The same for an intent read by the rules, by the model as a kind of sentence, or
+     * chosen by the model as an action ([act]); [mayAnswer] is false for the last, which must not ask the model again.
+     */
+    private suspend fun carryOut(intent: ParsedIntent, said: String, source: Source, now: LocalDateTime, nameHi: String,
+                                 onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit, mayAnswer: Boolean = true): AssistantReply {
         val today = now.toLocalDate()
         return when (intent.type) {
             IntentType.ADD_TASK -> addTask(intent, source, now, nameHi)
@@ -238,14 +301,92 @@ class Assistant(
                 AssistantReply("Added goal: \"${intent.title}\"" + (intent.date?.let { ", target $it." } ?: "."), HindiSpeech.goalAdded(nameHi, intent.title))
             }
             IntentType.COMPLETE_TASK -> completeTask(said, intent, now, nameHi)
-            IntentType.QUERY -> agendaAnswer(said, now, nameHi) ?: grounded(said, now, onSentence, onPartial)
+            IntentType.QUERY -> agendaAnswer(said, now, nameHi) ?: (if (mayAnswer) grounded(said, now, onSentence, onPartial) else notUnderstood(nameHi))
             // Asked by voice, advice is spoken point by point; the long written analysis is for typed requests.
-            IntentType.DECISION_SUPPORT -> if (onSentence != null) grounded(said, now, onSentence, onPartial, advice = true) else decision(said, now)
-            IntentType.CHAT -> grounded(said, now, onSentence, onPartial)
+            IntentType.DECISION_SUPPORT -> if (!mayAnswer) notUnderstood(nameHi) else if (onSentence != null) grounded(said, now, onSentence, onPartial, advice = true) else decision(said, now)
+            IntentType.CHAT -> if (mayAnswer) grounded(said, now, onSentence, onPartial) else notUnderstood(nameHi)
         }
     }
 
+    private fun notUnderstood(nameHi: String) = AssistantReply("I could not work out what to do. Please say it once more.", "$nameHi, समझ नहीं पाया कि क्या करना है। एक बार फिर बोलिए।")
+
+    /**
+     * The model chose to do something instead of answering: the request was worded in a way no rule knows, and the
+     * model named one of the phone's actions ([Tools]). It is carried out exactly as if a rule had understood it,
+     * with the same questions before a call is placed or a message is sent.
+     *
+     * @return null when the model named no action; its words are then the answer.
+     */
+    private suspend fun act(o: kotlinx.serialization.json.JsonObject, said: String, now: LocalDateTime, viaVoice: Boolean): AssistantReply? {
+        val name = Tools.named(o) ?: return null
+        val nameHi = settings.get().planner.userNameHi
+        lastRoute = "action chosen by the model: $name"
+        return when (val chosen = Tools.chosen(o, said, now)) {
+            is Tools.Chosen.Quick -> quick?.run(chosen.command, now)
+            is Tools.Chosen.Device -> agent?.run(chosen.command)
+            is Tools.Chosen.Record -> carryOut(chosen.intent, said, if (viaVoice) Source.VOICE else Source.USER, now, nameHi, null, {}, mayAnswer = false)
+            is Tools.Chosen.Plan -> planGoal(chosen.goal, said, now, if (viaVoice) Source.VOICE else Source.USER, nameHi, chosen.from)
+            is Tools.Chosen.AskAi -> askOther(chosen.app, chosen.question, nameHi)
+            null -> null
+        } ?: notUnderstood(nameHi)
+    }
+
     // ------------------------------------------------------------------ actions
+
+    /**
+     * "OS का roadmap बनाओ और मेरे goal में डाल दो": the model writes the roadmap's steps, and they are kept as a goal
+     * with one task for each step, one after another, each with the weeks the model gave it.
+     */
+    /** Set by the app: ChatGPT and Gemini, asked in their own apps. Null in tests and where the phone cannot. */
+    var otherAi: com.deepranjan.ai.agent.OtherAi? = null
+
+    /** "GPT से पूछो …": the question goes to that app, and its answer is read out here. */
+    private suspend fun askOther(app: String, question: String, nameHi: String): AssistantReply {
+        val other = otherAi?.takeIf { it.canAsk(app) }
+            ?: return AssistantReply("To ask ChatGPT or Gemini, that app must be installed and \"Press play\" switched on (Settings > Phone actions).",
+                "$nameHi, इसके लिए वह ऐप और सेटिंग्स में Press play चालू होना चाहिए।")
+        val answer = other.ask(app, "$question\n(Answer briefly, in simple Hinglish, under 120 words.)")
+            ?: return AssistantReply("${other.label(app)} gave no answer.", "$nameHi, ${other.label(app)} से जवाब नहीं मिला।")
+        val spoken = com.deepranjan.ai.core.agent.OtherAiAnswer.forSpeech(answer)
+        return AssistantReply("${other.label(app)}: $answer", spoken.take(900), endsTurn = true)
+    }
+
+    private suspend fun planGoal(goal: String, said: String, now: LocalDateTime, source: Source, nameHi: String, from: String? = null): AssistantReply {
+        val s = settings.get()
+        // Asked for from ChatGPT or Gemini: the plan is asked for there, in its app, and read back as a list.
+        val other = from?.let { f -> otherAi?.takeIf { it.canAsk(f) } }
+        if (from != null && other != null) {
+            val answer = other.ask(from, "$goal — इसका step-by-step roadmap दो: 5 से 10 steps, हर step एक छोटी लाइन में numbered list, और हर step के साथ कितने weeks लगेंगे।")
+            val plan = answer?.let { com.deepranjan.ai.core.planning.GoalPlan.fromList(it, goal) }
+            if (plan != null) return keepPlan(plan, now, source, nameHi, other.label(from))
+        }
+        val out = ai.withLlm("Planning the goal") { llm ->
+            val (ctx, _) = contextFor(said, now, (llm.contextSize * 0.25).toInt(), llm::countTokens)
+            llm.generate(LlmRequest(listOf(LlmMessage.system(Prompts.goalPlanSystem(s.planner.userName, now, ctx)), LlmMessage.user("$goal\n(as said: $said)")),
+                maxTokens = 700, temperature = 0.3f, jsonSchema = Prompts.goalPlanSchema)).text
+        }
+        val plan = com.deepranjan.ai.core.planning.GoalPlan.fromModelOutput(out, goal)
+            ?: return AssistantReply("I could not make a plan for \"$goal\". Please say it once more.", "$nameHi, इसका प्लान नहीं बना पाया। एक बार फिर बोलिए।")
+        return keepPlan(plan, now, source, nameHi, null)
+    }
+
+    /** The plan kept as a goal with one task for each step, one after another. [by] names the app that made it, if another. */
+    private suspend fun keepPlan(plan: com.deepranjan.ai.core.planning.GoalPlan, now: LocalDateTime, source: Source, nameHi: String, by: String?): AssistantReply {
+        val today = now.toLocalDate()
+        val goalId = repo.saveGoal(Goal(title = plan.title, description = plan.steps.joinToString("\n") { "- ${it.text} (${it.weeks} weeks)" },
+            targetDate = today.plusWeeks(plan.totalWeeks.toLong()), createdAt = now))
+        var start = today
+        for (step in plan.steps) {
+            val end = start.plusWeeks(step.weeks.toLong())
+            repo.saveTask(Task(title = step.text, goalId = goalId, category = "Goal", due = end.atTime(18, 0), plannedFor = start, source = source, createdAt = now))
+            start = end
+        }
+        onDataChanged()
+        val en = "Goal \"${plan.title}\" saved with ${plan.steps.size} steps (${plan.totalWeeks} weeks):\n" +
+            plan.steps.mapIndexed { i, st -> "${i + 1}. ${st.text} (${st.weeks} w)" }.joinToString("\n")
+        val hi = plan.speechHi.ifBlank { "${plan.title} का रोडमैप ${by?.let { "$it से " } ?: ""}बना दिया।" } + " ${plan.steps.size} कदम गोल में डाल दिए हैं। पहला: ${plan.steps.first().text}।"
+        return AssistantReply(en, "$nameHi, $hi", endsTurn = true)
+    }
 
     private suspend fun addTask(i: ParsedIntent, source: Source, now: LocalDateTime, nameHi: String): AssistantReply {
         val today = now.toLocalDate()
@@ -321,6 +462,10 @@ class Assistant(
         val today = now.toLocalDate()
         val dayHi = HindiSpeech.day(date, today)
         val dayEn = if (date == today) "today" else date.format(dayFmt)
+        // "GST का काम कैसे होता है", "business plan कैसे बनाते हैं", "meeting में क्या बोलना चाहिए": how something is done, not what is on
+        // the user's own list. Those are answered by the model, not with the day's plan.
+        if (Regex("(कैसे|क्यों|kaise|kyon|kyun|\\bhow\\b|\\bwhy\\b|explain|समझाओ|मतलब|meaning|होता है|होती है|होते हैं|hota hai|hoti hai|चाहिए|chahiye|\\bshould\\b)").containsMatchIn(t) &&
+            !Regex("(मेरा|मेरे|मेरी|mera|mere|meri|\\bmy\\b|आज|कल|aaj|\\bkal\\b|today|tomorrow|pending|बाकी|baki|overdue)").containsMatchIn(t)) return null
         val aboutMeetings = Regex("(meeting|meetings|मीटिंग|बैठक|mulakat|appointment)").containsMatchIn(t)
         val aboutTasks = Regex("(task|tasks|kaam|काम|pending|बाकी|baki|to do|todo|priorit|प्रायोरिटी|overdue|ओवरड्यू|देर से|late|अटका|रुका|ठीक नहीं|theek nahi|thik nahi|पहले क्या|pehle kya|सबसे ज़रूरी|sabse zaroori)").containsMatchIn(t)
         val aboutPlan = Regex("(plan|schedule|योजना|din kaisa|दिन कैसा|what.*today|aaj kya|briefing|ब्रीफिंग|(आज|कल|परसों|aaj|kal|today|tomorrow).*(क्या क्या|kya kya|क्या है|kya hai))").containsMatchIn(t)
@@ -353,29 +498,67 @@ class Assistant(
         return ctx to hits.filter { it.item.confirmed }.map { it.item.text }
     }
 
+    /**
+     * The saved information for a spoken question: only what the question is about, so that the model has little
+     * to read before it answers. Remembered facts are searched by meaning only when the question is about the
+     * user's own things or shares words with a record; "what is the capital of India" needs neither.
+     */
+    private suspend fun contextForVoice(query: String, now: LocalDateTime, maxTokens: Int, countTokens: (String) -> Int, own: Boolean): String {
+        val tasks = repo.allTasks(); val meetings = repo.allMeetings(); val goals = repo.allGoals(); val decisions = repo.allDecisions(); val projects = repo.allProjects()
+        val byWords = ContextBuilder.forQuestion(now, query, emptyList(), tasks, meetings, goals, decisions, projects, maxTokens, countTokens)
+        val about = own || ContextBuilder.asksAboutOwn(query) || byWords != ContextBuilder.NOTHING_RELATED
+        val hits = runCatching { if (about) memory.search(query) else memory.searchByWords(query) }.getOrDefault(emptyList())
+        return if (hits.isEmpty()) byWords else ContextBuilder.forQuestion(now, query, hits, tasks, meetings, goals, decisions, projects, maxTokens, countTokens)
+    }
+
     /** An answer built only from the user's saved records, in English for the screen and Hindi for speech. */
     /** @param advice asked by voice for advice or an analysis: it is said, point by point, instead of being written as a report. */
-    private suspend fun grounded(said: String, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit, advice: Boolean = false): AssistantReply {
+    /**
+     * @param otherwise what is done when the model names nothing to do on the phone: the sentence was most likely work
+     *        to note ([FastPath.likely]). Nothing of the model's answer is shown or spoken then.
+     */
+    private suspend fun grounded(said: String, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit, advice: Boolean = false,
+                                 otherwise: ParsedIntent? = null): AssistantReply {
         val sentences = SentenceStream()
         val s = settings.get()
         if (!ai.llmAvailable()) throw LlmUnavailableException(
             "I can add tasks, reminders and meetings and show your plan without an AI model, but answering this needs one. Open Settings > AI models.")
-        val out = ai.withLlm("Thinking") { llm ->
-            val (ctx, _) = contextFor(said, now, (llm.contextSize * 0.45).toInt(), llm::countTokens)
-            val acc = StringBuilder()
+        val voice = onSentence != null
+        val fixed = if (voice) fixedPart(voicePrompt(advice, now, "")) else ""
+        val run: suspend (suspend (LlmEngine) -> String) -> String = { block -> if (voice) ai.withLlmKnowing("Thinking", fixed, block) else ai.withLlm("Thinking", block) }
+        val out = run { llm ->
             // Asked by voice: only the spoken Hindi answer is written. The English text for the screen would double the wait.
-            val voice = onSentence != null
+            val ctx = if (voice) contextForVoice(said, now, if (advice) 500 else 350, llm::countTokens, own = advice) else contextFor(said, now, (llm.contextSize * 0.45).toInt(), llm::countTokens).first
+            val acc = StringBuilder()
             val system = if (voice) Prompts.voiceSystem(s.planner.userName, s.planner.userNameHi, now, ctx, advice) else Prompts.chatSystem(s.planner.userName, s.planner.userNameHi, now, ctx)
             llm.generate(LlmRequest(listOf(LlmMessage.system(system), LlmMessage.user(said)),
-                maxTokens = if (voice) (if (advice) 520 else 400) else 420, temperature = 0.3f, jsonSchema = if (voice) Prompts.voiceReplySchema else Prompts.replySchema)) { piece ->
+                maxTokens = if (voice) (if (advice) 520 else 400) else 420, temperature = ANSWER_TEMPERATURE,
+                // An answer in words, or one of the phone's actions. Advice is always words.
+                jsonSchema = if (advice) Prompts.voiceReplySchema else if (voice) Prompts.voiceReplyOrActionSchema else Prompts.replyOrActionSchema)) { piece ->
                 acc.append(piece)
+                if (otherwise != null) return@generate
                 if (onSentence != null) JsonTools.partialString(acc.toString(), "speech_hi")?.let { sentences.update(it).forEach(onSentence) }
                 JsonTools.partialString(acc.toString(), if (voice) "speech_hi" else "display_en")?.let(onPartial)
             }.text
         }
+        // The first spoken question had the model read its instructions: a copy of them is kept for every later one.
+        if (voice && !ai.knows(fixed)) voicePrompt(advice, now, ContextBuilder.NOTHING_RELATED).let { system ->
+            ai.learnLater(fixed, LlmRequest(listOf(LlmMessage.system(system), LlmMessage.user("ok")), maxTokens = 1, temperature = ANSWER_TEMPERATURE))
+        }
         val o = JsonTools.firstObject(out)
+        if (otherwise != null) {
+            val chosen = o?.let { Tools.chosen(it, said, now) }
+            // The model sees the same kind of note, or only talks: the note is taken, in the user's own words.
+            if (chosen == null || (chosen is Tools.Chosen.Record && chosen.intent.type == otherwise.type)) {
+                lastRoute = "work to note, by its wording; the model named nothing to do on the phone"
+                return carryOut(otherwise, said, Source.VOICE, now, s.planner.userNameHi, null, {}, mayAnswer = false)
+            }
+        }
+        if (o != null && !advice && !sentences.started) act(o, said, now, voice)?.let { return it }
         // If the model ran out of room before closing its answer, what it did write is still the answer: all of it is said.
         val said2 = o?.str("speech_hi").orEmpty().ifBlank { JsonTools.partialString(out, "speech_hi").orEmpty() }
+            // A model that is not held to the form and answered in plain words has still answered.
+            .ifBlank { if (voice && '{' !in out) out.replace("```", "").trim() else "" }
         val en = o?.str("display_en").orEmpty().ifBlank { said2 }.ifBlank { "I could not produce an answer. Please try rephrasing." }
         val hi = said2.ifBlank { HindiSpeech.notFound(s.planner.userNameHi) }
         // Whatever came after the last full stop.
@@ -416,11 +599,21 @@ class Assistant(
         return AssistantReply(body, a.speechHi.ifBlank { "${s.planner.userNameHi}, मैंने इस विचार का विश्लेषण तैयार कर दिया है। यह सिर्फ़ एक सुझाव है।" })
     }
 
+    private companion object {
+        // Getting the model ready ahead of a request is done with the request's own settings: a runtime that keeps
+        // what it has read (LiteRT-LM) keeps it together with them, and would read everything again for others.
+        const val ANSWER_TEMPERATURE = 0.3f
+        /** The longest request the rules read; longer ones are understood by the model. */
+        const val RULES_MAX_WORDS = 6
+        const val INTENT_TEMPERATURE = 0.1f
+    }
+
     private fun yesNo(text: String): Boolean? {
         val t = text.lowercase().trim().trimEnd('.', '!', '।')
         val yes = setOf("yes", "y", "haan", "han", "ha", "haa", "ji", "ji haan", "ok", "okay", "theek hai", "thik hai", "kar do", "correct", "right", "sahi",
             "हाँ", "हां", "जी", "जी हाँ", "जी हां", "ठीक है", "कर दो", "सही", "बिल्कुल")
         val no = setOf("no", "n", "nahi", "nahin", "na", "mat karo", "cancel", "rehne do", "नहीं", "ना", "मत करो", "रहने दो", "कैंसल")
-        return when (t) { in yes -> true; in no -> false; else -> null }
+        // Said with a word more ("हां कर दो", "नहीं रहने दो"), as the phone's recognition writes it: the wider reading the other confirmations use.
+        return when (t) { in yes -> true; in no -> false; else -> com.deepranjan.ai.core.agent.Confirmation.parse(text) }
     }
 }

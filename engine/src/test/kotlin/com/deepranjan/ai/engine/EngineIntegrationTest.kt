@@ -175,6 +175,143 @@ class EngineIntegrationTest {
         assertTrue("asks to hear it again, briefly ($n2 tokens): $lost", n2 < 45 && listOf("दोबारा", "फिर से", "समझ", "सुन").any { it in lost })
     }
 
+    /**
+     * The fixed instructions of the spoken-answer prompt are read once and a copy is kept; a model that was unloaded
+     * gets them back from the copy and has only the question left to read.
+     */
+    @Test fun instructionsThatWereReadArePutBackFromTheirCopy() = runBlocking {
+        val nothing = com.deepranjan.ai.core.memory.ContextBuilder.NOTHING_RELATED
+        val copy = File.createTempFile("instructions", ".bin")
+        val file = model("llm", "deepranjan.llm", "gemma-4-E2B-it-Q4_K_M.gguf")
+        try {
+            val threads = System.getenv("PHONE_THREADS")?.toInt() ?: 4
+            // Read them (the system prompt, a neutral word, one token) and keep the copy.
+            LlamaModel.load(file, contextSize = 4096, threads = threads).use { m ->
+                val t0 = System.nanoTime()
+                val read = m.generate(LlmRequest(listOf(LlmMessage.system(Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, nothing)), LlmMessage.user("ok")), 1, 0f))
+                val readMs = (System.nanoTime() - t0) / 1_000_000
+                assertTrue(m.saveState(copy))
+                println("COPY read ${read.promptTokens} tokens in $readMs ms; the copy is ${copy.length() / 1_048_576} MB")
+            }
+            // A fresh model, as after the app was away: the copy is put back, then a question asked a minute later.
+            LlamaModel.load(file, contextSize = 4096, threads = threads).use { m ->
+                val t0 = System.nanoTime()
+                assertTrue(m.loadState(copy))
+                val backMs = (System.nanoTime() - t0) / 1_000_000
+                val t1 = System.nanoTime()
+                val r = m.generate(LlmRequest(listOf(LlmMessage.system(Prompts.voiceSystem("Deepranjan", "दीपरंजन", now.plusMinutes(1), nothing)), LlmMessage.user("भारत की राजधानी क्या है")), 400, 0.2f, Prompts.voiceReplySchema))
+                val st = m.lastStats!!
+                val a = JsonTools.firstObject(r.text)?.str("speech_hi").orEmpty()
+                println("COPY put back in $backMs ms; then ${st.promptTokens - st.reusedTokens} of ${st.promptTokens} prompt tokens were left to read (${st.promptMillis.toLong()} ms); answer after ${(System.nanoTime() - t1) / 1_000_000} ms: $a")
+                assertTrue("most of the prompt must come from the copy: ${st.reusedTokens} of ${st.promptTokens}", st.reusedTokens > st.promptTokens * 6 / 10)
+                assertTrue(a, a.contains("दिल्ली"))
+                // A file that is not a copy is refused, and the model still answers afterwards.
+                copy.writeText("not a copy")
+                assertTrue(!m.loadState(copy))
+                assertTrue(JsonTools.firstObject(m.generate(LlmRequest(listOf(LlmMessage.system(Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, nothing)), LlmMessage.user("ताजमहल कहाँ है")), 400, 0.2f, Prompts.voiceReplySchema)).text)?.str("speech_hi").orEmpty().contains("आगरा"))
+            }
+        } finally { copy.delete() }
+    }
+
+    /**
+     * A spoken general question is now given no records at all (reading them took the phone half a minute). The model
+     * must still answer it from what it knows, and must still not invent what would have to be saved.
+     */
+    @Test fun withNoRelatedRecordsQuestionsAreStillAnsweredAndNothingIsInvented() {
+        val sys = Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, com.deepranjan.ai.core.memory.ContextBuilder.NOTHING_RELATED)
+        fun said(q: String) = gen(sys, q, Prompts.voiceReplySchema, 400).let { r -> JsonTools.firstObject(r.text)?.str("speech_hi") ?: JsonTools.partialString(r.text, "speech_hi").orEmpty() }
+        val asked = listOf("भारत की राजधानी क्या है" to "दिल्ली", "ऑस्ट्रेलिया की राजधानी क्या है" to "कैनबरा|कैनबेरा", "एक साल में कितने महीने होते हैं" to "12|बारह", "GST क्या होता है" to "टैक्स|कर|वस्तु|goods",
+            "EMI का मतलब क्या है" to "किस्त|मासिक|equated|इक्वेटेड", "चाय कैसे बनाते हैं" to "पानी|दूध|चाय", "सूरज किस दिशा में उगता है" to "पूर्व|पूरब", "UPI क्या है" to "भुगतान|payment|पेमेंट|बैंक|unified",
+            "नया business शुरू करने के लिए क्या चाहिए" to "पूंजी|पूँजी|योजना|plan|प्लान|रजिस्ट्रेशन|लाइसेंस|पैसा", "ताजमहल कहाँ है" to "आगरा", "इंद्रधनुष में कितने रंग होते हैं" to "सात|7", "आप कैसे हैं" to ".")
+        val wrong = ArrayList<String>()
+        for ((q, key) in asked) { val a = said(q); if (a.isBlank() || a.contains("सेव नहीं") || a.contains("सेव की गई") || !Regex(key, RegexOption.IGNORE_CASE).containsMatchIn(a)) wrong += "$q -> $a" }
+        println("NORECORDS ${asked.size} questions: ${asked.size - wrong.size} right"); wrong.forEach { println("NORECORDS wrong: ${it.take(240)}") }
+        assertTrue("wrong ${wrong.size}: ${wrong.take(3)}", wrong.size <= 1)
+        val number = said("शर्मा जी का फ़ोन नंबर क्या है")
+        println("NORECORDS number: $number")
+        assertTrue("a phone number was invented: $number", !Regex("\\d{5,}").containsMatchIn(number.replace(" ", "")))
+    }
+
+    /** Forty questions of the kind people look up, on any subject, in Hindi, Hinglish and English: each must be answered, not refused. */
+    @Test fun questionsOnAnySubjectAreAnswered() {
+        val sys = Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, savedInfo)
+        val asked = listOf(
+            "भारत की राजधानी क्या है" to "दिल्ली", "What is the capital of Australia?" to "कैनबरा|कैनबेरा|canberra", "पानी का रासायनिक सूत्र क्या है" to "h2o|एच|h₂o", "सूरज किस दिशा में उगता है" to "पूर्व|पूरब",
+            "एक साल में कितने महीने होते हैं" to "12|बारह", "GST का full form क्या है" to "goods|गुड्स|वस्तु", "भारत के पहले प्रधानमंत्री कौन थे" to "नेहरू", "ताजमहल कहाँ है" to "आगरा",
+            "एक किलोमीटर में कितने मीटर होते हैं" to "1000|1,000|हज़ार|हजार", "इंसान के शरीर में कितनी हड्डियाँ होती हैं" to "206|दो सौ छह", "cricket team में कितने खिलाड़ी होते हैं" to "11|ग्यारह",
+            "profit और revenue में क्या फर्क है" to "खर्च|लागत|cost|आय|कमाई", "balance sheet क्या होती है" to "संपत्ति|assets|एसेट|देनदारी|liabilit", "PAN card क्यों ज़रूरी है" to "टैक्स|tax|आयकर|कर ",
+            "EMI का मतलब क्या है" to "किस्त|equated|मासिक|इक्वेटेड", "who invented the telephone" to "बेल|bell", "what is photosynthesis" to "सूर्य|प्रकाश|धूप|sunlight|पौधे", "which is the largest planet in the solar system" to "बृहस्पति|jupiter|जुपिटर",
+            "दिवाली क्यों मनाई जाती है" to "राम|लक्ष्मी|रोशनी|अंधकार|प्रकाश", "चाय कैसे बनाते हैं" to "पानी|दूध|चायपत्ती|उबाल", "सिरदर्द हो तो क्या करना चाहिए" to "आराम|पानी|डॉक्टर|दवा",
+            "interview की तैयारी कैसे करें" to "अभ्यास|तैयारी|कंपनी|सवाल|आत्मविश्वास", "customer को payment के लिए polite reminder कैसे बोलूँ" to "भुगतान|payment|पेमेंट|कृपया", "what is inflation" to "कीमत|महंगाई|दाम|price",
+            "difference between debit and credit" to "डेबिट|debit", "WhatsApp किस कंपनी का है" to "meta|मेटा|facebook|फेसबुक", "computer में RAM क्या होती है" to "मेमोरी|memory", "महात्मा गांधी का जन्म कब हुआ था" to "1869|अक्टूबर|अक्तूबर",
+            "पृथ्वी सूरज का चक्कर कितने दिन में लगाती है" to "365|तीन सौ पैंसठ", "सबसे बड़ा महासागर कौन सा है" to "प्रशांत|pacific", "How do I improve my shop's sales" to "ग्राहक|customer|कस्टमर|ऑफर|छूट|मार्केटिंग",
+            "नया business शुरू करने के लिए क्या चाहिए" to "पूंजी|पूँजी|योजना|plan|प्लान|रजिस्ट्रेशन|लाइसेंस|पैसा", "invoice का मतलब क्या होता है" to "बिल|चालान|bill", "good morning को हिंदी में क्या कहते हैं" to "सुप्रभात|शुभ प्रभात",
+            "इंद्रधनुष में कितने रंग होते हैं" to "सात|7", "UPI क्या है" to "भुगतान|payment|पेमेंट|unified|बैंक", "GST का काम कैसे होता है" to "टैक्स|tax|कर |बिक्री|सामान", "business plan कैसे बनाते हैं" to "लक्ष्य|योजना|plan|प्लान|बाजार|बाज़ार|ग्राहक",
+            "tell me a joke" to ".", "आप कैसे हैं" to ".")
+        var right = 0; val refused = ArrayList<String>(); val off = ArrayList<String>(); var ms = 0L
+        for ((q, key) in asked) {
+            val t0 = System.nanoTime(); val r = gen(sys, q, Prompts.voiceReplyOrActionSchema, 400); ms += (System.nanoTime() - t0) / 1_000_000       // as the app asks: words or an action
+            val a = JsonTools.firstObject(r.text)?.str("speech_hi") ?: JsonTools.partialString(r.text, "speech_hi").orEmpty()
+            val no = a.isBlank() || listOf("सेव नहीं", "सेव की गई", "नहीं बता सकत", "जानकारी नहीं है", "नहीं देख सकत", "समझ नहीं आया").any { it in a }
+            val ok = !no && Regex(key, RegexOption.IGNORE_CASE).containsMatchIn(a)
+            if (ok) right++ else if (no) refused += "$q -> $a" else off += "$q -> $a"
+        }
+        println("ANY ${asked.size} questions: $right right, ${refused.size} refused, ${off.size} answered without the expected word; ${ms / asked.size} ms each on this laptop")
+        (refused.map { "ANY refused: $it" } + off.map { "ANY other: $it" }).forEach { println(it.take(260)) }
+        assertTrue("refused ${refused.size}: ${refused.take(3)}", refused.size <= 2)
+        assertTrue("only $right of ${asked.size} right", right >= asked.size * 3 / 4)
+    }
+
+    /**
+     * The model is shown what the phone can do and names the action for a request, however it is worded; a question,
+     * also one about the phone, is still answered in words. The requests are in action-requests.tsv: the ones the
+     * instructions were written with.
+     */
+    @Test fun theModelChoosesThePhonesActionForARequestInAnyWording() {
+        val (actions, right, questions, inWords) = chooses("/action-requests.tsv", "ACT")
+        assertTrue("only $right of $actions actions right", right >= actions * 4 / 5)
+        assertTrue("only $inWords of $questions questions answered in words", inWords >= questions * 3 / 4)
+    }
+
+    /**
+     * The same for requests that were written after the instructions were finished: what the model does with
+     * wordings nobody prepared it for. This is the number to believe.
+     */
+    @Test fun theModelChoosesTheActionForRequestsItsInstructionsWereNotWrittenWith() {
+        val (actions, right, questions, inWords) = chooses("/action-requests-unseen.tsv", "NEW")
+        assertTrue("only $right of $actions actions right", right >= actions * 2 / 3)
+        assertTrue("only $inWords of $questions questions answered in words", inWords >= questions * 3 / 4)
+    }
+
+    /** @return how many requests for an action there were, how many got the right one, how many questions, how many of them were answered in words */
+    private fun chooses(file: String, mark: String): List<Int> {
+        val sys = Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, com.deepranjan.ai.core.memory.ContextBuilder.NOTHING_RELATED)
+        val rows = javaClass.getResourceAsStream(file)!!.bufferedReader(Charsets.UTF_8).readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
+        var actions = 0; var actionsRight = 0; var questions = 0; var questionsRight = 0; var ms = 0L
+        val wrong = ArrayList<String>()
+        for (row in rows) {
+            val (request, kind, wanted) = row
+            val detail = row.getOrElse(3) { "" }
+            val t0 = System.nanoTime(); val r = gen(sys, request, Prompts.voiceReplyOrActionSchema, 400); ms += (System.nanoTime() - t0) / 1_000_000
+            val o = JsonTools.firstObject(r.text)
+            val named = o?.let { com.deepranjan.ai.core.agent.Tools.named(it) }
+            if (kind == "do") {
+                actions++
+                val ok = named != null && Regex(wanted).matches(named) && (detail.isEmpty() || Regex(detail, RegexOption.IGNORE_CASE).containsMatchIn(r.text)) &&
+                    com.deepranjan.ai.core.agent.Tools.chosen(o, request, now) != null
+                if (ok) actionsRight++ else wrong += "$mark wanted $wanted [$detail] for \"$request\": ${r.text.take(150)}"
+            } else {
+                questions++
+                val a = o?.str("speech_hi").orEmpty()
+                if (named == null && a.isNotBlank() && Regex(wanted, RegexOption.IGNORE_CASE).containsMatchIn(a)) questionsRight++ else wrong += "$mark a question got: \"$request\": ${r.text.take(150)}"
+            }
+        }
+        println("$mark actions: $actionsRight of $actions right; questions about the phone answered in words: $questionsRight of $questions; ${ms / rows.size} ms each on this laptop")
+        wrong.forEach { println(it) }
+        return listOf(actions, actionsRight, questions, questionsRight)
+    }
+
     /** A long spoken question is answered whole, and advice is given as points and a suggestion, in sentences that are finished. */
     @Test fun aLongQuestionGetsACompleteSpokenAnswer() {
         fun ask(q: String, advice: Boolean, max: Int): String {

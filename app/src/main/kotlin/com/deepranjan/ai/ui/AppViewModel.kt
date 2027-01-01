@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.deepranjan.ai.App
 import com.deepranjan.ai.ai.InstallState
+import com.deepranjan.ai.ai.ModelCatalog
 import com.deepranjan.ai.ai.ModelKind
 import com.deepranjan.ai.ai.ModelSpec
 import com.deepranjan.ai.ai.ReviewResult
@@ -318,7 +319,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(block: (AppSettings) -> AppSettings) = launch { g.settings.update(block); g.scheduler.scheduleAll() }
 
-    // ------------------------------------------------------------------ phone actions and "Hey Deep"
+    // ------------------------------------------------------------------ phone actions and "Hey Jeno"
 
     val wake: StateFlow<WakeWordService.State> = WakeWordService.state
     /** True while the assistant's last answer was a question ("Send it?"), so the screen can offer Yes and No. */
@@ -339,7 +340,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Called whenever the app comes to the screen: the only moment Android allows the listener to (re)start. */
     fun resumeWakeWord() = launch {
         val ctx = getApplication<Application>()
-        if (g.settings.get().wakeWord && !WakeWordService.state.value.running && WakeWordService.blocker(ctx, g) == null && !g.heat.isHot()) WakeWordService.start(ctx)
+        val why = when {
+            !g.settings.get().wakeWord -> "it is switched off (Settings > Phone actions > \"Hey Jeno\")"
+            WakeWordService.state.value.running -> null
+            else -> WakeWordService.blocker(ctx, g) ?: if (g.heat.isHot()) "the phone is too hot" else null
+        }
+        if (why != null) g.note("\"Hey Jeno\" is not listening: $why")
+        else if (!WakeWordService.state.value.running) { g.note("\"Hey Jeno\": starting to listen"); WakeWordService.start(ctx) }
     }
 
     fun addPerson(spoken: String, contact: String) = launch { if (spoken.isNotBlank() && contact.isNotBlank()) g.settings.update { it.withPerson(spoken, contact) } }
@@ -370,6 +377,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_importing.value) return
         _importing.value = true; importResults.value = emptyList()
         launch { try { importResults.value = g.models.importPushedFiles() } finally { _importing.value = false } }
+    }
+    /**
+     * Model files copied to the phone over the cable (scripts/install-models --push) are installed when the app is
+     * opened, without a visit to Settings. Each is still checked against its published checksum before it is used.
+     * The graphics chip's form of Gemma 4 takes the place of the processor's form of the same model at once: it is
+     * the same model, two and a half times as fast.
+     */
+    fun installCopiedFiles() {
+        if (_importing.value) return
+        val waiting = g.models.importDir?.listFiles().orEmpty().filter { it.isFile && ModelCatalog.byFileName(it.name) != null }
+        if (waiting.isEmpty()) return
+        _importing.value = true; importResults.value = emptyList()
+        g.note("model files copied to the phone are being installed: ${waiting.joinToString { it.name }}")
+        g.scope.launch {
+            try {
+                importResults.value = g.models.importPushedFiles().onEach(g::note)
+                val chosen = g.settings.get().llmId
+                if (g.models.isInstalled(ModelCatalog.LITERT_LLM_ID) && (chosen.isEmpty() || chosen == "llm-gemma4-e2b")) {
+                    g.settings.update { it.copy(llmId = ModelCatalog.LITERT_LLM_ID) }
+                    g.ai.release()
+                    g.note("model: the graphics chip's form of Gemma 4 is installed and is the one in use from now on")
+                    // Its first load prepares it for this phone's chip, about a minute. Done now, while nobody waits for an answer.
+                    runCatching { g.assistant.getReadyToAnswer() }
+                }
+            } catch (e: Exception) { g.note("FAILED to install the copied files: ${e.javaClass.simpleName}: ${e.message}") } finally { _importing.value = false }
+        }
     }
     fun importFolder(uri: Uri) {
         if (_importing.value) return

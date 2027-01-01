@@ -48,6 +48,9 @@ class QuickCommandTest {
         "कैमरा खोला" to OpenApp("कैमरा"), "पांच मिनट का टाइमर लगा" to Timer(300), "अभी कितने बचे हैं" to TellTime,
         // As the streaming model wrote them.
         "रैपि दो बुक करो" to Ride("Rapido"), "आज की टॉप न्यूज़ेनाव" to News, "क्लाम में लगा दो" to Alarm(null), "सुबह छह बजे का लार्म लगा दो" to Alarm(LocalTime.of(6, 0)), "टॉस बंद करो" to Torch(false), "तोच जला दो" to Torch(true),
+        // As it wrote them when they were spoken into the microphone of the Android device.
+        "सुबह छ बजे का लार्म लगा दो" to Alarm(LocalTime.of(6, 0)), "टॉप जला दो" to Torch(true), "तोचबंद करो" to Torch(false), "आहवार बढ़ाओ" to Volume(Volume.Change.UP), "आहवार कम करो" to Volume(Volume.Change.DOWN),
+        "आज की तॉप न्यूज़ बनाओ" to News, "टॉप न्यूज़ सुनाओ" to News,
         // Ordinary sentences with the same sounds are left alone.
         "तोड़ दो" to null, "उस तौर पर बात करो" to null, "आलम का फ़ोन आया था" to null, "आलम को बोल दो" to null, "कितने बचे हैं" to null, "दिया जला दो और पूजा करो" to null, "alarm company ka bill aaya" to null
     )
@@ -117,11 +120,19 @@ class QuickCommandTest {
         assertNull("how many are left is not a time", DateTimeParser.parse("सात बचे हैं", now).time)
     }
 
+    @Test fun aRideWithAPlaceInItIsLeftToTheModel() {
+        // Reported: "हे जेनो, एक रैपिडो बुक करो प्रीमियम हाइट से मेरिल तक". The model's "ride" action has the destination and pickup.
+        assertNull(QuickCommandParser.parse("रापीडो बुक करो प्रीमियम हाइड से मेरिल तक", now))
+        assertEquals(QuickCommand.Ride("Rapido"), QuickCommandParser.parse("रैपिडो बुक करो", now))
+    }
+
     @Test fun appsAreFoundHoweverTheSpeechModelSpellsThem() {
         val apps = listOf("WhatsApp", "WhatsApp Business", "YouTube", "YT Music", "Camera", "Chrome", "Maps", "Gmail", "Settings", "Calendar", "Calculator", "Photos", "Clock", "Phone", "Tally")
         for ((said, want) in listOf("whatsapp" to "WhatsApp", "व्हाट्सऐप" to "WhatsApp", "व्हाट्सएप" to "WhatsApp", "यूट्यूब" to "YouTube", "कैमरा" to "Camera", "क्रोम" to "Chrome", "सेटिंग्स" to "Settings", "कैलकुलेटर" to "Calculator", "tally" to "Tally", "टैली" to "Tally", "गैलरी" to "Photos", "whatsapp business" to "WhatsApp Business"))
             assertEquals(said, want, AppNames.find(said, apps))
         assertNull(AppNames.find("photoshop express", apps)); assertNull(AppNames.find("दुकान", apps))
+        // A misheard piece of the wake words left in front of the name.
+        assertEquals("YouTube", AppNames.find("यू कनऊ यूट्यूब", apps))
     }
 
     // ---------------------------------------------------------------- hearing in a real room

@@ -13,6 +13,29 @@ object CommandRules {
     }
 }
 
+/**
+ * After an answer the microphone stays open for a moment, so that the next request needs no button. What it
+ * hears then is often not meant for the assistant at all: people in the room go on talking. On the phone
+ * thirteen seconds of such talk were taken for a question, and the language model was busy with it for a minute.
+ */
+object FollowUp {
+    private val asking = Regex("(^|\\s)(क्या|कैसे|कैसा|कैसी|कब|कहाँ|कहां|क्यों|कौन|कौनसा|कितना|कितने|कितनी|किस|किसे|किसको|बताओ|बताइए|बता|समझाओ|सुनाओ|दिखाओ|जानना|समझना|चाहिए|लिखो|बनाओ|सुझाव|सलाह|मदद|" +
+        "what|how|why|when|where|who|which|tell|explain|show|help|please|suggest|advice|write|make|kya|kaise|kab|kahan|kyon|kyu|kaun|kitna|kitne|kitni|batao|bata|samjhao|sunao|dikhao|chahiye)(\\s|[?।.!,]|$)", RegexOption.IGNORE_CASE)
+
+    /**
+     * Whether what was heard after an answer is a request to the assistant.
+     * @param seconds how long the recording is.
+     * @param quieter how loud it was against the request before it (1 = the same). Somebody who speaks to the phone
+     *   is close to it; talk elsewhere in the room is several times quieter.
+     */
+    fun meant(text: String, now: LocalDateTime, seconds: Int, quieter: Float = 1f): Boolean {
+        val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        if (words == 0 || quieter < 0.35f) return false
+        if (words <= 14 && CommandRules.recognises(text, now)) return true
+        return seconds <= 14 && words <= 14 && asking.containsMatchIn(text)
+    }
+}
+
 /** Whether recording may stop early, and how a long speech is taken apart. */
 object LongSpeech {
     private val unfinished = setOf("और", "फिर", "कि", "लेकिन", "तो", "या", "क्योंकि", "ताकि", "के", "की", "का", "को", "से", "में", "बाद", "लिए", "पर", "and", "then", "but", "or", "because", "that", "to",
@@ -30,6 +53,21 @@ object LongSpeech {
             device is com.deepranjan.ai.core.agent.DeviceCommand.Call || device is com.deepranjan.ai.core.agent.DeviceCommand.ReadLastMessage || device is com.deepranjan.ai.core.agent.DeviceCommand.AnalyzeLastMessage
     }
 
+    private val asks = setOf("क्या", "कैसे", "कैसा", "कैसी", "कब", "कहाँ", "कहां", "क्यों", "कौन", "कौनसा", "कितना", "कितने", "कितनी", "किस", "किसे", "किसने", "किसको", "किसका", "किसकी", "किसके")
+    private val lastWords = setOf("है", "हैं", "हूँ", "था", "थी", "थे", "होगा", "होगी", "होंगे", "होता", "होती", "होते", "करें", "करूँ", "करूं", "चाहिए", "बताओ", "बताइए", "बताइये", "सकता", "सकती", "सकते",
+        "जाता", "जाती", "जाते", "मिलेगा", "मिलेगी", "मिलता", "मिलती", "कहते", "बनाते", "लगता", "लगती", "आता", "आती", "समझाओ", "समझाइए")
+
+    /**
+     * A question that sounds finished ("भारत की राजधानी क्या है", "चाय कैसे बनाते हैं"): it asks something and ends as a
+     * Hindi sentence ends. Recording may stop a little after it, instead of waiting out the long pause.
+     */
+    fun finishedQuestion(text: String): Boolean {
+        val words = text.trim().split(Regex("\\s+")).map { it.trim('.', ',', '।', '?', '!') }.filter { it.isNotEmpty() }
+        if (words.size !in 3..16) return false
+        val last = words.last()
+        return words.any { it in asks } && (last in lastWords || last in asks) && last !in unfinished
+    }
+
     private val between = Regex("\\s*[।.!?;]+\\s+|\\s*,?\\s+(?:(?:और फिर|उसके बाद|इसके बाद|इसके अलावा|साथ ही|फिर|और|and then|after that|and also|then|and|aur phir|uske baad|iske baad|phir|aur)\\s+)+", RegexOption.IGNORE_CASE)
 
     /**
@@ -41,7 +79,32 @@ object LongSpeech {
         val t = text.trim()
         if (t.split(Regex("\\s+")).size <= 16 || FastPath.parse(t, now) != null) return null
         val parts = t.split(between).map { it.trim(' ', ',', '.', '।') }.filter { it.isNotEmpty() }
-        return parts.takeIf { it.size in 2..6 && it.all { p -> p.split(Regex("\\s+")).size >= 3 } }
+        // Taken apart only when most of its parts (two at least) are by themselves requests the rules are sure of. "OS का roadmap तैयार करो और वो मेरे
+        // goal में set हो जाए" is one request joined by "और": cut in two, the model planned the goal twice.
+        fun sure(p: String) = FastPath.parse(p, now) != null || FastPath.dictatable(p, now) || QuickCommandParser.parse(p, now) != null || com.deepranjan.ai.core.agent.DeviceCommandParser.parse(p) != null
+        return parts.takeIf { ps -> ps.size in 2..6 && ps.all { it.split(Regex("\\s+")).size >= 3 } && ps.count(::sure).let { it >= 2 && it * 2 >= ps.size } }
+    }
+}
+
+/**
+ * Whether a sentence written by the Hindi speech model is plainly Hindi: it has the small words Hindi is held
+ * together with. English written by that model ("प्लेस आदमी सहन यूट्यूब") has none of them.
+ */
+object HindiCheck {
+    private val small: Set<String> = ("है हैं हूँ हो था थी थे का की के को से में पर ने और या कि तो भी ही क्या कैसे कैसा कैसी कब कहाँ कहां क्यों कौन कितना कितने कितनी मुझे मेरा मेरी मेरे मैं हम आप तुम यह वह ये वो इस उस " +
+        "आज कल अभी करो करना करने कर करें दो दे देना लगा लगाओ बताओ बता बताइए होता होती होते होगा होगी नहीं मत एक लिए साथ बजे चाहिए रहा रही रहे गया गई गए जाना वाला वाली वाले कुछ बहुत अपना अपनी अपने").split(' ').toSet()
+
+    fun plain(text: String): Boolean {
+        val words = text.split(Regex("\\s+")).map { it.trim(',', '.', '।', '?', '!', '"') }.filter { it.isNotEmpty() }
+        val n = words.count { it in small }
+        return n >= 2 && n * 4 >= words.size
+    }
+
+    /** English from the small model for a sentence the Hindi model wrote at [hindi]'s length: far fewer words means it wrote something else. */
+    fun sameLength(hindi: String, english: String): Boolean {
+        val h = hindi.split(Regex("\\s+")).count { it.isNotBlank() }
+        val e = english.split(Regex("\\s+")).count { it.isNotBlank() }
+        return h < 4 || e * 2 >= h
     }
 }
 
@@ -60,7 +123,25 @@ object EnglishCheck {
         "papa mummy sir madam ji office shop home number date three four five six seven eight nine ten twenty thirty fifty hundred thousand lakh crore").split(' ').toSet()
 
     /** A small model sometimes says its sentence again and again until it runs out of room: once is what was said. */
-    fun tidy(text: String): String {
+    fun tidy(text: String): String = sentencesOnce(wordsOnce(text.trim()))
+
+    /** "Book a cab 2 Book a cab 2 Book a cab 2": the same few words over and over, with no full stop between them. */
+    private fun wordsOnce(text: String): String {
+        val w = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        for (n in 1..6) for (start in 0..3) {
+            if (start + 3 * n > w.size) break
+            var reps = 1
+            while (start + (reps + 1) * n <= w.size && (0 until n).all { w[start + reps * n + it].equals(w[start + it], ignoreCase = true) }) reps++
+            if (reps < 3) continue
+            // What is left after the last whole repeat is often the start of one more: that goes too.
+            val rest = w.drop(start + reps * n)
+            val unfinished = rest.size < n && rest.indices.all { rest[it].trimEnd('.', '?', '!').equals(w[start + it], ignoreCase = true) }
+            return (w.take(start + n) + if (unfinished) emptyList() else rest).joinToString(" ")
+        }
+        return text
+    }
+
+    private fun sentencesOnce(text: String): String {
         val parts = text.trim().split(Regex("(?<=[.?!])\\s+")).filter { it.isNotBlank() }
         if (parts.size < 2) return text.trim()
         val first = parts[0]

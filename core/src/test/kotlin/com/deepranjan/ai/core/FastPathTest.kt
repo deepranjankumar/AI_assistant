@@ -80,6 +80,19 @@ class FastPathTest {
         got("Remember that Verma Traders gets 45 days credit")!!.let { assertEquals(IntentType.ADD_MEMORY, it.type); assertEquals("Verma Traders gets 45 days credit", it.title) }
     }
 
+    @Test fun workSaidWithoutADayOrAnHourIsOnlyLikelyAndTheModelHasTheFirstSay() {
+        // Found with the rules alone: both were noted as tasks, where the phone's own setting was meant.
+        for (said in listOf("bluetooth chalu karna hai", "hotspot on karna hai", "बैंक जाना है", "supplier ko payment karna hai", "I have to call the bank")) {
+            assertNull(said, FastPath.parse(said, now))
+            FastPath.likely(said, now)!!.let { assertEquals(said, IntentType.ADD_TASK, it.type); assertNull(it.date); assertNull(it.time) }
+        }
+        assertEquals("बैंक जाना है", FastPath.likely("बैंक जाना है", now)!!.title)
+        // With its day or hour it is work to note for certain, and not merely likely.
+        for (said in listOf("कल बैंक जाना है", "Friday ko supplier ka payment karna hai", "शाम 5 बजे बैंक जाना है")) { assertNotNull(said, FastPath.parse(said, now)); assertNull(said, FastPath.likely(said, now)) }
+        // Nothing that the rules leave to the model for another reason becomes likely work.
+        for (said in listOf("शायद बैंक जाना है", "बैंक जाना था", "आज मौसम सुहाना है", "bluetooth kya hota hai", "bluetooth chalu karo", "बैंक मत जाना")) assertNull(said, FastPath.likely(said, now))
+    }
+
     @Test fun doubtAdviceThePastAndDescriptionsStillGoToTheModel() {
         for (said in listOf("शायद कल बैंक जाना है", "कल बैंक जाना था", "मुझे बैंक जाना चाहिए", "आज मौसम सुहाना है", "कल का माल पुराना है", "Verma ka order complete nahi hua", "bank jana hai ya nahi",
             "Sharma ji se milna hai", "याद रखना", "कल बैंक मत जाना", "अगर Verma आए तो कल बैंक जाना है", "मैं सोच रहा हूँ कि कल बैंक जाना है"))

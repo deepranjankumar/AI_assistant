@@ -8,7 +8,7 @@ import com.deepranjan.ai.ai.AssistantReply
  * again for the reply, a few times at most.
  *
  * Used when the assistant is opened like the phone's assistant (button, gesture, tile) and by the
- * optional "Hey Deep" listener. Hearing, answering and speaking are passed in, so the same rules
+ * optional "Hey Jeno" listener. Hearing, answering and speaking are passed in, so the same rules
  * hold wherever it runs, and tests can script a conversation.
  */
 class VoiceTurn(

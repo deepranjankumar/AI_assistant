@@ -6,8 +6,8 @@ import java.time.LocalDateTime
 /**
  * Spoken requests that can be understood for certain without the language model, so that they are
  * answered at once: a reminder with its time, a plain question, and work that is dictated in the usual
- * words ("कल बैंक जाना है", "Sharma ji se kal 5 baje milna hai", "याद रखना कि ..."). On a phone the
- * model needs several seconds only to classify a sentence.
+ * words with its day or hour ("कल बैंक जाना है", "Sharma ji se kal 5 baje milna hai", "याद रखना कि ...").
+ * Work said without a day ("बैंक जाना है") is only [likely]: the model has the first say on it.
  *
  * It answers only when the wording leaves no doubt. Anything else returns null and goes to the
  * model as before, because a slow right answer is better than a quick wrong one.
@@ -90,7 +90,23 @@ object FastPath {
     /** "..., बहुत ज़रूरी है", "..., urgent hai": said after the work itself; it sets the priority and is not part of the title. */
     private val urgency = Regex("\\s*[,।]?\\s*(और\\s+)?(यह\\s+|ये\\s+|yeh\\s+|ye\\s+|it is\\s+|it's\\s+)?(बहुत\\s+|bahut\\s+|very\\s+|काफी\\s+)?(ज़रूरी|जरूरी|zaroori|zaruri|jaruri|urgent|important|अर्जेंट)(\\s+(है|hai))?\\s*[.।!]*$", RegexOption.IGNORE_CASE)
 
-    private fun dictated(said: String, now: LocalDateTime): ParsedIntent? {
+    /**
+     * "bluetooth chalu karna hai", "बैंक जाना है": something that has to be done, said with no day and no hour. It
+     * may be work to note, and it may be something to do on the phone now ("hotspot on karna hai" was noted as a
+     * task). The wording cannot tell, so [parse] does not take it: the model is asked, and this reading is what
+     * is done when the model names nothing to do on the phone.
+     */
+    fun likely(said: String, now: LocalDateTime): ParsedIntent? {
+        val text = said.trim()
+        if (text.isEmpty() || text.split(Regex("\\s+")).size > MAX_WORDS || remind.containsMatchIn(text) || question.containsMatchIn(text)) return null
+        return dictated(text, now, certain = false)?.takeIf { it.type == IntentType.ADD_TASK && it.date == null && it.time == null }
+    }
+
+    /** Whether [said] is work dictated in the usual words, with or without its day (a part of a long speech). */
+    fun dictatable(said: String, now: LocalDateTime): Boolean = said.trim().let { t -> t.isNotEmpty() && !question.containsMatchIn(t) && dictated(t, now, certain = false) != null }
+
+    /** @param certain only what the wording leaves no doubt about: work to do is said with its day or its hour */
+    private fun dictated(said: String, now: LocalDateTime, certain: Boolean = true): ParsedIntent? {
         if (unsure.containsMatchIn(said) || undo.containsMatchIn(said) || notToDo.containsMatchIn(said)) return null
         val text = said.replace(urgency, "").ifBlank { said }
         val i = RuleIntentParser.parse(text, now).copy(priority = RuleIntentParser.parse(said, now).priority, originalText = said)
@@ -100,7 +116,7 @@ object FastPath {
                 val fact = text.substring(m.range.last + 1).trim().trimEnd('.', '।')
                 if (TextMatch.tokens(fact).size >= 3) i.copy(title = fact.replaceFirstChar { it.uppercase() }) else null
             }
-            IntentType.ADD_TASK -> if (obligation.containsMatchIn(text) || haveTo.containsMatchIn(text)) own() else null
+            IntentType.ADD_TASK -> if ((obligation.containsMatchIn(text) || haveTo.containsMatchIn(text)) && (!certain || i.date != null || i.time != null)) own() else null
             // A meeting needs its day or hour; without one the model may still find it in the wording.
             IntentType.ADD_MEETING -> if ((obligation.containsMatchIn(text) || arrange.containsMatchIn(text)) && (i.date != null || i.time != null))
                 own()?.copy(person = someone.find(text)?.groupValues?.get(1)?.takeIf { p -> p.split(' ').none { it.lowercase() in notSomeone } }.orEmpty()) else null

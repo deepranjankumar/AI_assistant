@@ -21,11 +21,13 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
     val hasPending: Boolean get() = asking != null && System.currentTimeMillis() - askedAt < 60_000
     fun cancelPending() { asking = null }
 
-    suspend fun handle(said: String, now: LocalDateTime): AssistantReply? {
+    /** @param rules whether a new request may be read by the rules at all; false leaves it to the model, and only an answer to this agent's own question is taken */
+    suspend fun handle(said: String, now: LocalDateTime, rules: Boolean = true): AssistantReply? {
         val s = settings.get()
         val open = asking.takeIf { hasPending }
+        if (open == null && !rules) return null
         asking = null
-        val fresh = QuickCommandParser.parse(said, now)
+        val fresh = if (rules) QuickCommandParser.parse(said, now) else null
         if (open != null && Confirmation.parse(said) == false) return AssistantReply("Okay, nothing was set.", "ठीक है, रहने दिया।")
         if (open != null && fresh == null) {
             // The answer to "for when?".
@@ -33,15 +35,24 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
                 else DateTimeParser.parse(said, now).time?.let { QuickCommand.Alarm(it) }
             return cmd?.let { run(it, s, now) }
         }
+        // What the rules read but the phone does not have ("यू कनऊ यूट्यूब" as an app's name, misheard) is not answered
+        // with "not found": the model reads the sentence and works out what was meant.
+        if (fresh is QuickCommand.OpenApp && AppNames.find(fresh.name, phone.apps()) == null) return null
         return fresh?.let { run(it, s, now) }
     }
+
+    /** Carries out a command that was understood elsewhere: the model chose it for a request no rule knows. */
+    /** Today's news read out, when the app can get it (set by the app; null in tests). */
+    var news: (suspend () -> AssistantReply?)? = null
+
+    suspend fun run(cmd: QuickCommand, now: LocalDateTime): AssistantReply { asking = null; return run(cmd, settings.get(), now) }
 
     private fun ask(cmd: QuickCommand, en: String, hi: String): AssistantReply {
         asking = cmd; askedAt = System.currentTimeMillis()
         return AssistantReply(en, hi, needsConfirmation = true, wantsWords = true)
     }
 
-    private fun run(cmd: QuickCommand, s: AppSettings, now: LocalDateTime): AssistantReply {
+    private suspend fun run(cmd: QuickCommand, s: AppSettings, now: LocalDateTime): AssistantReply {
         val name = s.planner.userName; val hi = s.planner.userNameHi
         // Opening other apps is acting on the phone; it follows the same switch as calls and messages.
         if (cmd is QuickCommand.OpenApp || cmd is QuickCommand.Navigate || cmd is QuickCommand.WebSearch || cmd is QuickCommand.Play || cmd is QuickCommand.Ride || cmd is QuickCommand.News ||
@@ -82,17 +93,29 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
             is QuickCommand.WebSearch -> if (phone.search(cmd.query)) AssistantReply("Searching the web for \"${cmd.query}\" in your browser.", "ब्राउज़र में खोज रहा हूँ।", endsTurn = true) else notOnScreen("open the browser", hi)
             is QuickCommand.Play -> {
                 val what = cmd.query.ifBlank { "music" } + if (cmd.app.isNotBlank()) " on ${cmd.app}" else ""
-                if (phone.play(cmd.query, cmd.app)) AssistantReply("Playing $what.", "${cmd.query.ifBlank { "गाना" }} चला रहा हूँ।", endsTurn = true)
+                if (phone.play(cmd.query, cmd.app)) {
+                    if (phone.canPress()) AssistantReply("Playing $what.", "${cmd.query.ifBlank { "गाना" }} चला रहा हूँ।", endsTurn = true)
+                    // Without "press play" the app can only be opened on the song: say how to have it played too.
+                    else AssistantReply("Opened $what. To have the song start by itself, switch on \"press play\" once: Settings > Phone actions.",
+                        "${cmd.query.ifBlank { "गाना" }} खोल दिया। गाना अपने-आप चले, इसके लिए सेटिंग्स में Press play एक बार चालू कीजिए।", endsTurn = true)
+                }
                 else AssistantReply("I could not start $what. No music app on this phone took it, or the assistant is not on screen.", "$hi, यह गाना नहीं चला पाया।")
             }
             is QuickCommand.Ride -> {
                 val apps = phone.apps()
                 val app = (if (cmd.service.isNotBlank()) listOf(cmd.service) else listOf("Rapido", "Ola", "Uber", "Namma Yatri", "inDrive")).firstNotNullOfOrNull { AppNames.find(it, apps) }
                     ?: return AssistantReply("I could not find ${cmd.service.ifBlank { "a ride app (Rapido, Ola or Uber)" }} on this phone.", "$hi, ${cmd.service.ifBlank { "कैब का ऐप" }} इस फ़ोन में नहीं मिला।")
-                if (phone.open(app)) AssistantReply("Opening $app. Choose where to go and confirm the ride there; I cannot press Book for you.", "$app खोल रहा हूँ। जगह चुनकर बुकिंग वहीं कन्फ़र्म कीजिए।", endsTurn = true)
+                if (phone.open(app)) {
+                    // The destination is typed in for the user; pressing Book, which orders and pays for the ride, is left to them.
+                    if (cmd.to.isNotBlank() && phone.fillPlace(app, cmd.to))
+                        AssistantReply("Opening $app with ${cmd.to} as the destination${if (cmd.from.isNotBlank()) " (pickup: ${cmd.from}; check it there)" else ""}. Choose the ride and press Book.",
+                            "$app में ${cmd.to} तक की राइड भर रहा हूँ। गाड़ी चुनकर Book दबाइए।", endsTurn = true)
+                    else AssistantReply("Opening $app. Choose where to go and confirm the ride there; I cannot press Book for you.", "$app खोल रहा हूँ। जगह चुनकर बुकिंग वहीं कन्फ़र्म कीजिए।", endsTurn = true)
+                }
                 else notOnScreen("open $app", hi)
             }
-            QuickCommand.News -> if (phone.news()) AssistantReply("Opening today's news. It comes from the news app or the browser, over the internet.", "आज की ख़बरें खोल रहा हूँ।", endsTurn = true)
+            // Read out: asked of Gemini or ChatGPT in their apps, when that can be done; otherwise the news is opened.
+            QuickCommand.News -> news?.invoke() ?: if (phone.news()) AssistantReply("Opening today's news. It comes from the news app or the browser, over the internet.", "आज की ख़बरें खोल रहा हूँ।", endsTurn = true)
                 else notOnScreen("open the news", hi)
             is QuickCommand.Panel -> {
                 val name = when (cmd.which) { QuickCommand.Panel.Which.WIFI -> "Wi-Fi"; QuickCommand.Panel.Which.BLUETOOTH -> "Bluetooth"; QuickCommand.Panel.Which.HOTSPOT -> "hotspot"

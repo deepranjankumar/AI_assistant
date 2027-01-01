@@ -5,7 +5,7 @@
 1. Your data stays on the phone. There is no server, account, analytics or telemetry.
 2. AI runs on the phone. No cloud AI and no external API is called.
 3. What is stored is encrypted at rest.
-4. The microphone is used only when you start it or switch on "Hey Deep", and it is visible while it is on.
+4. The microphone is used only when you start it or switch on "Hey Jeno", and it is visible while it is on.
 5. The assistant acts on its own records. It acts outside them (a call, a message reply, an email)
    only if you switch that on, only on your explicit command, and never sends anything in your
    name without reading it back and hearing yes.
@@ -83,11 +83,14 @@ Android's cloud backup and device-to-device transfer are switched off for this a
   leaves the screen. After an answer it listens five more seconds for the next request, with "Anything
   else?" on screen; this can be switched off. It is a normal foreground screen, so Android's microphone indicator shows.
   On a locked phone it asks for the unlock first unless "Allow on the lock screen" is on.
-- **"Hey Deep" is off unless you switch it on** (Settings > Phone actions). While it is on, a
+- **"Hey Jeno" is off unless you switch it on** (Settings > Phone actions). While it is on, a
   foreground service keeps the microphone open: a notification with a Stop button stays visible
   and Android shows its microphone indicator. Sound is examined in memory in 20 ms pieces and
-  discarded; nothing is written to storage, and nothing but the request that follows the wake
-  words is ever transcribed in full. Android does not let this service start by itself: after a
+  discarded; nothing is written to storage. For speed, the phone's own on-device recognition
+  (Google's speech service on the phone, offline) hears each utterance from its start while the
+  wake words are checked; an utterance that is not the wake words is dropped within about two
+  seconds, and its words are neither kept nor used. Only the request that follows the wake words
+  is acted on. Android does not let this service start by itself: after a
   restart the app shows a notification asking to be opened.
 - The listener gives the microphone up at once when you press the microphone button or start a
   meeting recording, and it does not listen while the assistant is speaking.
@@ -135,10 +138,22 @@ permission, which you grant and can take back at any time.
 
 Rules that are enforced in code, not left to a model:
 
-- Only a command recognised by fixed rules ("call ...", "... ko call karo", "reply ...", "mail
-  ...") triggers an action. The language model cannot decide to call or send; it only words a
-  draft. "Remind me to call the bank at 4" and "bank ko call karna hai" are planning and never
-  place a call.
+- An action starts in one of two ways. A command in a usual wording ("call ...", "... ko call
+  karo", "reply ...", "mail ...") is recognised by fixed rules. A request worded in a way no rule
+  knows goes to the language model, which is shown the list of things the phone can do
+  (`core/agent/Tools.kt`) and names one of them. It can name nothing that is not on that list, and
+  it chooses only for your own request: the text of a message it summarises is read with different
+  instructions that offer no actions.
+- **A call is placed at once** when one contact matches the name best, whether a rule or the model
+  understood the request; the name is said so that a wrong call can be ended. You asked for this
+  (having to confirm by tapping defeats a voice assistant). When several contacts match equally you
+  are asked which one. "Ask before every call" in Settings brings back a question before each call.
+  A message or an email is opened as a draft with the words taken from your sentence, and **you**
+  press Send.
+- "Remind me to call the bank at 4" is planning and never places a call. "bank ko call karna hai",
+  said with no day and no hour, may be work to note or a wish to call now: no rule calls for it, the
+  model has the first say: if it takes it as a call, the call is placed; otherwise it is noted as a
+  task.
 - **A message is sent only after its exact text has been shown and read back and you have said
   yes.** Any other answer changes the draft or cancels. No answer cancels. A yes that comes more
   than three minutes later does nothing.
@@ -162,7 +177,7 @@ Limits you should know:
   opened WhatsApp and the notification is gone, the assistant says so and sends nothing.
 - A wrongly recognised name could call the wrong person. That is why unclear names are asked
   about; switch on "Ask before every call" if you want the question every time.
-- With "Hey Deep" on, anyone near the phone who says the wake words can give commands, as with any
+- With "Hey Jeno" on, anyone near the phone who says the wake words can give commands, as with any
   voice assistant. They still cannot get a message sent without a yes.
 
 ## Deleting your data

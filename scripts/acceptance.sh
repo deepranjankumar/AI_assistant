@@ -126,7 +126,7 @@ push_into() { # $1 = folder under the app's files, rest = local files
 }
 if [ "$MODELS" = "1" ]; then
     if [ "$PROFILE" = "phone" ]; then
-        step "Models: download, verify, hand to the app (about 3.7 GB the first time)"
+        step "Models: download, verify, hand to the app (about 6 GB the first time)"
         bash "$ROOT/scripts/install-models.sh" --push 2>&1 | grep -E "^(ok|download|verified|push|Copied|ERROR)" || die "Model installation failed."
     else
         step "Models: tiny stand-ins for the emulator"

@@ -67,6 +67,34 @@ class CalculatorTest {
         for (t in listOf("Play songs in YouTube", "What is the capital of Australia?", "Remind me to call the bank at 4 pm.", "open whatsapp")) assertTrue(t, english.plausible(t))
         assertEquals("Play songs on YouTube.", english.tidy("Play songs on YouTube. Play songs on YouTube. Play songs on YouTube. Play songs on You"))
         assertEquals("Call papa. Then open the camera.", english.tidy("Call papa. Then open the camera."))
+        // The same few words over and over without a full stop, as it was heard on the device.
+        assertEquals("Rapido Book a Rappet 2", english.tidy("Rapido Book a Rappet 2 Book a Rappet 2 Book a Rappet 2 Book a Rappet 2 Book a Rappet 2 Book a Rappet"))
+        assertTrue(rules.recognises(english.tidy("Rapido Book a Rappet 2 Book a Rappet 2 Book a Rappet 2 Book a Rappet"), now))
+        assertEquals("go to the bank and then to the office", english.tidy("go to the bank and then to the office"))
+        // Plain Hindi is never sent to the English model; what that model writes much shorter than the Hindi is not what was said.
+        val hindi = com.deepranjan.ai.core.assistant.HindiCheck
+        for (t in listOf("कल शाम पाँच बजे गुप्ता जी के साथ मीटिंग रख दो", "जीएसटी क्या होता है", "मुझे अपने बिज़नेस के लिए लोन चाहिए", "शाम छह बजे दवा लेने की याद दिलाना है")) assertTrue(t, hindi.plain(t))
+        for (t in listOf("प्लेस आदमी सहन यूट्यूब", "ओपन व्हाट्सएप", "वट इज द टाइम", "और अपन मो साहब", "")) assertTrue(t, !hindi.plain(t))
+        assertTrue(!hindi.sameLength("कल शाम पाँच बजे गुप्ता जी के साथ मीटिंग रख दो", "Call a Shaman."))
+        assertTrue(hindi.sameLength("प्लेस आदमी सहन यूट्यूब", "Play songs in YouTube")); assertTrue(hindi.sameLength("ओपन व्हाट्सएप", "Open WhatsApp."))
+        // Abbreviations written letter by letter are put back together; ordinary words that are also letter names are not.
+        val letters = com.deepranjan.ai.core.assistant.SpokenLetters
+        for ((heard, want) in listOf("नज़दीकी ए टी एम कहा है" to "नज़दीकी ATM कहा है", "शुक्रवार को जी एस टी रिटर्न फाइल करना है" to "शुक्रवार को GST रिटर्न फाइल करना है", "आई टी आर भरना है" to "ITR भरना है",
+            "टीवी चालू करो" to "TV चालू करो", "जीएसटी क्या होता है" to "GST क्या होता है", "शर्मा जी के साथ मीटिंग है" to "शर्मा जी के साथ मीटिंग है", "चिट्ठी आई थी" to "चिट्ठी आई थी", "पापा को कॉल करो" to "पापा को कॉल करो",
+            "यू पी आई से पैसे भेजो" to "UPI से पैसे भेजो", "what is GST" to "what is GST", "एसी बंद करो" to "AC बंद करो", "सीएम कौन है" to "सीएम कौन है"))
+            assertEquals(heard, want, letters.join(heard))
+        // A question that sounds finished may end the recording early; half of one, or a statement, may not.
+        val long = com.deepranjan.ai.core.assistant.LongSpeech
+        for (t in listOf("भारत की राजधानी क्या है", "चाय कैसे बनाते हैं", "जीएसटी में इनपुट टैक्स क्रेडिट क्या होता है", "ताजमहल कहाँ है", "नया बिज़नेस शुरू करने के लिए क्या चाहिए", "भारत के पहले प्रधानमंत्री कौन थे"))
+            assertTrue(t, long.finishedQuestion(t))
+        for (t in listOf("भारत की राजधानी", "क्या है", "मुझे लगता है कि", "कल बैंक जाना है", "भारत की राजधानी क्या है और", "जीएसटी क्या होता है और उसका", "क्या मुझे नया गोदाम किराए पर लेना चाहिए या"))
+            assertTrue(t, !long.finishedQuestion(t))
+        // After an answer: a request is taken, talk in the room is not (as the phone heard it on 31 December).
+        val after = com.deepranjan.ai.core.assistant.FollowUp
+        for (t in listOf("और उसकी राजधानी क्या है", "दस मिनट का टाइमर लगाओ", "धन्यवाद", "इसके बारे में और बताओ", "what about tomorrow", "टॉर्च बंद करो", "एक बिज़नेस प्लान बना दो")) assertTrue(t, after.meant(t, now, 5))
+        for (t in listOf("ठीक है चल रहा है उसकी विनय है क्या रेस्ट लाइस खाने के पसंद बैठा हो रही है और वो भी आ रहा है कल", "हाँ वो तो है", "अरे यार चलो चलते हैं", "")) assertTrue(t, !after.meant(t, now, 13))
+        assertTrue("talk from across the room", !after.meant("आज मौसम कैसा है", now, 4, quieter = 0.2f))
+        assertEquals("3,800", Calculator.answer("पाँच हज़ार में इसे बारह सौ घटाओ")?.text?.let { Regex("3,?800").find(it)?.value?.let { _ -> "3,800" } })
         assertTrue(rules.recognises(english.tidy("Play songs on YouTube. Play songs on YouTube."), now))
         for (t in listOf("Gennla Colo", "Subhach hai bhaji ka alarm negadu", "Kalbain jana hai", "popa cook call carot", "Vortese Dha tam", "muti sa kapital root steili", "YouTube")) assertTrue(t, !english.plausible(t))
     }
@@ -87,6 +115,8 @@ class CalculatorTest {
         val explain = "मुझे यह समझाओ कि GST में input tax credit क्या होता है और एक छोटे दुकानदार को इससे कैसे फायदा मिलता है और इसके लिए क्या क्या कागज़ चाहिए"
         assertEquals(com.deepranjan.ai.core.assistant.IntentType.QUERY, com.deepranjan.ai.core.assistant.FastPath.parse(explain, now)?.type)
         assertNull(long.clauses("कल बैंक जाना है और Verma से मिलना है", now))                     // short: the usual rules deal with it
+        // One request joined by "और": cut in two, the model planned the goal twice.
+        assertNull(long.clauses("मेरे को ऑपरेटिंग सिस्टम का अच्छा खासा रोड मैप गपीटी से तैयार करो और वो मेरे गोल में सेट हो जाए ताकि हमें पता रहे", now))
         // A long sentence has longer pauses in it.
         fun endsAt(speechMs: Int, extra: Int): Int { val e = com.deepranjan.ai.core.speech.SpeechEnd(50, 1400, 600, longExtraMs = extra); var t = 0
             repeat(speechMs / 50) { i -> e.feed(if (i % 5 == 4) 0.004f else 0.2f); t += 50 }; while (!e.feed(0.004f)) t += 50; return t + 50 - speechMs }     // speech has gaps between syllables
@@ -97,5 +127,44 @@ class CalculatorTest {
         assertEquals("18 प्रतिशत जीएसटी 8 हज़ार 100 है, कुल 53 हज़ार 100।", Calculator.answer("45000 पर 18% जीएसटी")!!.speechHi)
         assertEquals("साधारण ब्याज 1 लाख 20 हज़ार होगा, कुल 6 लाख 20 हज़ार।", Calculator.answer("5 लाख पर 12% ब्याज 2 साल")!!.speechHi)
         assertNull(Calculator.answer(""))
+    }
+
+    @Test fun aWordWrittenForAnotherIsPutRightOnlyWhereTheSentenceLeavesNoDoubt() {
+        val fix = com.deepranjan.ai.core.assistant.ByEar::fix
+        // A repeated word joined with a hyphen is two words; a minus between figures stays.
+        assertEquals("आज मुझे क्या क्या करना है", fix("आज मुझे क्या-क्या करना है"))
+        assertEquals("5000-20 से 1200 घटाओ", fix("5000-20 से 1200 घटाओ"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.WHAT_CAN_YOU_DO, com.deepranjan.ai.core.assistant.SmallTalk.kind(fix("तुम क्या-क्या कर सकते हो")))
+        assertEquals("आज क्या काम है", fix("आज क्या कम है"))                  // heard on the user's phone
+        assertEquals("कल क्या काम हैं?", fix("कल क्या कम हैं?"))
+        assertEquals("मेरे कितने काम बाकी हैं", fix("मेरे कितने कम बाकी हैं"))
+        assertEquals("मेरा कौन सा काम बाकी है", fix("मेरा कौन सा कम बाकी है"))
+        assertEquals("आज का काम बताओ", fix("आज का कम बताओ"))
+        // "कम" that means "less" stays.
+        for (same in listOf("पेट्रोल का दाम क्या कम है", "आवाज़ कम करो", "आज बिक्री कम है", "कम से कम दस लोग आएंगे", "इसमें क्या कम है और क्या ज़्यादा", "आज क्या काम है"))
+            assertEquals(same, fix(same))
+    }
+
+    @Test fun aGreetingOrThanksIsKnownAsAWholeSentenceOnly() {
+        val kind = com.deepranjan.ai.core.assistant.SmallTalk::kind
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.HOW_ARE_YOU, kind("आप कैसे हैं"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.HOW_ARE_YOU, kind("आप कैसे हैं?"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.HOW_ARE_YOU, kind("कैसे हो"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.HOW_ARE_YOU, kind("how are you"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.THANKS, kind("धन्यवाद"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.THANKS, kind("बहुत बहुत धन्यवाद"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.THANKS, kind("Thank you so much"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.GREETING, kind("नमस्ते"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.GREETING, kind("गुड मॉर्निंग डीप"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.GREETING, kind("hello"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.WHO_ARE_YOU, kind("तुम कौन हो"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.WHO_ARE_YOU, kind("आपका नाम क्या है"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.WHAT_CAN_YOU_DO, kind("तुम क्या कर सकते हो"))
+        assertEquals(com.deepranjan.ai.core.assistant.SmallTalk.Kind.BYE, kind("गुड नाइट"))
+        // A request or a question that begins or ends politely is not small talcom.deepranjan.ai.core.assistant.SmallTalk.Kind.
+        for (other in listOf("नमस्ते, कल की मीटिंग कब है", "मीटिंग कैसी रही", "शर्मा जी कैसे हैं", "धन्यवाद का मैसेज भेजो", "हेलो शर्मा जी को कॉल करो", "यह कौन है", "बिक्री कैसी है", "", "आप कैसे हैं यह बताइए कि कल क्या काम है और परसों क्या है"))
+            assertEquals(other, null, kind(other))
+        val (en, hi) = com.deepranjan.ai.core.assistant.SmallTalk.answer(com.deepranjan.ai.core.assistant.SmallTalk.Kind.HOW_ARE_YOU, "दीपरंजन", "नमस्ते दीपरंजन।")
+        assertTrue(hi.contains("दीपरंजन") && en.isNotBlank())
     }
 }

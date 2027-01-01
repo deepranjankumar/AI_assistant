@@ -85,7 +85,7 @@ class ScenarioSweepTest {
         }
         // ---- sums
         val rates = listOf(5, 10, 12, 15, 18, 20, 25, 28)
-        repeat(14_600) { i ->
+        repeat(41_600) { i ->
             val b = 500L * (1 + rnd.nextInt(2000)); val r = rates[rnd.nextInt(rates.size)].toLong(); val part = BigDecimal(b * r).divide(BigDecimal(100))
             val a = 1L + rnd.nextInt(90_000); val c = 1L + rnd.nextInt(900)
             when (i % 9) {
@@ -110,16 +110,16 @@ class ScenarioSweepTest {
             "नया rate card छपवाना है", "auditor ko file bhejni hai", "godown ka kiraya dena hai", "cheque जमा करना है", "TDS जमा करना है", "दुकान का license renew करवाना है", "customer का refund करना है", "नई branch का नक्शा देखना है")
         val days = listOf("आज" to 0L, "कल" to 1L, "परसों" to 2L, "aaj" to 0L, "kal" to 1L, "tomorrow" to 1L)
         val weekdays = listOf("शुक्रवार को" to DayOfWeek.FRIDAY, "Friday ko" to DayOfWeek.FRIDAY, "सोमवार को" to DayOfWeek.MONDAY, "Monday ko" to DayOfWeek.MONDAY)
-        for (job in jobs) for (tail in listOf("", ", बहुत ज़रूरी है", ", urgent hai")) {
-            for ((d, plus) in days) for (s in listOf("$d $job", "$d मुझे $job", "मुझे $d $job")) add("dictated tasks", s + tail, fresh = true) { r, _ ->
+        for (lead in listOf("", "Hey Deep, ")) for (job in jobs) for (tail in listOf("", ", बहुत ज़रूरी है", ", urgent hai")) {
+            for ((d, plus) in days) for (s in listOf("$d $job", "$d मुझे $job", "मुझे $d $job")) add("dictated tasks", lead + s + tail, fresh = true) { r, _ ->
                 val t = graph.repo.allTasks(); if (t.size != 1) "${t.size} tasks: ${r.text.take(60)}" else if (t[0].plannedFor != today.plusDays(plus)) "planned for ${t[0].plannedFor}" else if (graph.repo.allMeetings().isNotEmpty()) "a meeting was made" else null }
-            for ((d, w) in weekdays) add("dictated tasks", "$d $job$tail", fresh = true) { r, _ ->
+            for ((d, w) in weekdays) add("dictated tasks", "$lead$d $job$tail", fresh = true) { r, _ ->
                 val t = graph.repo.allTasks(); if (t.size != 1) "${t.size} tasks: ${r.text.take(60)}" else if ((t[0].plannedFor ?: t[0].due?.toLocalDate())?.dayOfWeek != w) "planned for ${t[0].plannedFor}" else null }
         }
         val people = listOf("Sharma ji", "Verma ji", "Gupta ji", "distributor", "CA साहब", "bank manager", "Rakesh", "Pooja", "वर्मा जी", "शर्मा जी", "supplier", "landlord", "Amit bhai", "नए customer", "transport wale", "auditor", "Mehta ji", "दुकान मालिक", "wholesaler", "Singh sahab")
-        for (p in people) for ((d, plus) in listOf("आज" to 0L, "कल" to 1L, "kal" to 1L)) {
+        for (lead in listOf("", "Hey Deep, ")) for (p in people) for ((d, plus) in listOf("आज" to 0L, "कल" to 1L, "kal" to 1L)) {
             for (h in 4..8) {
-                add("meetings", "$p से $d ${hi[h]} बजे मिलना है", fresh = true) { r, _ -> val m = graph.repo.allMeetings(); if (m.size != 1) "${m.size} meetings: ${r.text.take(60)}" else if (m[0].start.toLocalDate() != today.plusDays(plus) || m[0].start.hour !in setOf(h, h + 12)) "at ${m[0].start}" else null }
+                add("meetings", "$lead$p से $d ${hi[h]} बजे मिलना है", fresh = true) { r, _ -> val m = graph.repo.allMeetings(); if (m.size != 1) "${m.size} meetings: ${r.text.take(60)}" else if (m[0].start.toLocalDate() != today.plusDays(plus) || m[0].start.hour !in setOf(h, h + 12)) "at ${m[0].start}" else null }
                 add("meetings", "$d शाम $h बजे $p के साथ मीटिंग रख दो", fresh = true) { r, _ -> val m = graph.repo.allMeetings(); if (m.size != 1) "${m.size} meetings: ${r.text.take(60)}" else if (m[0].start != today.plusDays(plus).atTime(h + 12, 0)) "at ${m[0].start}" else null }
             }
             for (h in 9..11) add("meetings", "$d subah $h baje $p se milna hai", fresh = true) { r, _ -> val m = graph.repo.allMeetings(); if (m.size != 1) "${m.size} meetings: ${r.text.take(60)}" else if (m[0].start != today.plusDays(plus).atTime(h, 0)) "at ${m[0].start}" else null }
@@ -203,6 +203,14 @@ class ScenarioSweepTest {
             override fun camera(video: Boolean) = did.add("camera $video")
         }
         build()
+        sweep(conversation = false)
+        // The same requests again as one long conversation: nothing is reset between them, and before every third one a
+        // question of the assistant's is left open ("who is boss?", "what shall I write?"), as happens in real use.
+        sweep(conversation = true)
+    }
+
+    private suspend fun sweep(conversation: Boolean) {
+        val opens = listOf("call boss", "Rahul ko phone lagao", "Suresh ko mail karo ki quotation bhej do", "message Mohan that the order is ready", "मोहन को मैसेज करो", "call Amit", "Pooja को मैसेज करो", "boss ko call karo")
         suspend fun plan() { for (s in listOf("आज बैंक जाना है", "आज supplier का payment करना है", "आज शाम 5 बजे Sharma ji से मिलना है", "आज गोदाम का stock check करना है")) graph.assistant.handle(s, viaVoice = true, now = at) }
 
         val failed = LinkedHashMap<String, ArrayList<String>>(); val total = LinkedHashMap<String, Int>(); val times = ArrayList<Long>(); val threw = ArrayList<String>()
@@ -211,27 +219,29 @@ class ScenarioSweepTest {
             total[c.group] = (total[c.group] ?: 0) + 1
             if (c.fresh || i % 150 == 0) graph.repo.wipe()
             if (c.group == "what is planned") { graph.repo.wipe(); plan() }
-            graph.cancelQuestions()
+            if (!conversation) graph.cancelQuestions()
+            else if (i % 3 == 0) graph.assistant.handle(opens[(i / 3) % opens.size], viaVoice = true, now = at)
             val s0 = Snap(did.size, dialled.size, written.size)
             val t0 = System.nanoTime()
             val why = try {
                 val r = graph.assistant.handle(c.said, viaVoice = true, now = at)
                 val ms = (System.nanoTime() - t0) / 1_000_000; times += ms; if (ms > slowest.first) slowest = ms to c.said.take(40)
-                c.check(r, s0) ?: if (c.byRules && !(CommandRules.recognises(c.said, at) || SeveralRequests.split(c.said, at) != null)) "on the phone this waits for the language model" else null
+                c.check(r, s0) ?: (if (conversation && c.group !in setOf("calls", "messages", "anything at all") && r.text.contains("contacts")) "answered about contacts: ${r.text.take(60)}" else null) ?: if (c.byRules && !(CommandRules.recognises(c.said, at) || SeveralRequests.split(c.said, at) != null)) "on the phone this waits for the language model" else null
             } catch (e: Throwable) { threw += "${c.said.take(60)} -> $e"; "threw $e" }
             if (why != null) failed.getOrPut(c.group) { ArrayList() } += "\"${c.said.take(70)}\" -> $why"
             if (did.size > 5_000) { did.clear(); dialled.clear(); written.clear() }
         }
         times.sort()
         val bad = failed.values.sumOf { it.size }
-        val report = StringBuilder("SWEEP ${cases.size} requests, ${cases.size - bad} right, $bad wrong (${"%.2f".format(100.0 * (cases.size - bad) / cases.size)}%), ${threw.size} crashed\n")
+        val report = StringBuilder("SWEEP ${if (conversation) "as one conversation" else "one by one"}: ${cases.size} requests, ${cases.size - bad} right, $bad wrong (${"%.2f".format(100.0 * (cases.size - bad) / cases.size)}%), ${threw.size} crashed\n")
         report.append("SWEEP time for one request: median ${times[times.size / 2]} ms, 95 in 100 within ${times[times.size * 95 / 100]} ms, slowest ${slowest.first} ms (${slowest.second})\n")
         for ((g, n) in total) { val f = failed[g].orEmpty(); report.append("SWEEP $g: ${n - f.size} of $n\n"); f.take(4).forEach { report.append("SWEEP      $it\n") } }
         report.lines().filter { it.isNotBlank() }.forEach { android.util.Log.i("SWEEP", it) }
         if (simulated) runCatching { File("build/reports").mkdirs(); File("build/reports/scenario-sweep.txt").writeText(report.toString() + "\n" + failed.entries.joinToString("\n") { (g, f) -> "== $g\n" + f.joinToString("\n") }) }
         println(report)
+        graph.cancelQuestions()
         assertTrue("requests crashed: ${threw.take(5)}", threw.isEmpty())
-        assertTrue("at least twenty thousand requests", cases.size >= 20_000)
+        assertTrue("at least fifty thousand requests", cases.size >= 50_000)
         assertTrue("a request took ${slowest.first} ms: ${slowest.second}", slowest.first < 5_000)
         assertTrue("only ${cases.size - bad} of ${cases.size} right; see build/reports/scenario-sweep.txt", (cases.size - bad) * 1000L >= cases.size * 995L)
     }

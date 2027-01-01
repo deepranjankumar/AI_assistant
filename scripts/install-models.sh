@@ -2,7 +2,7 @@
 # Downloads the AI models on this computer, verifies each against its SHA-256, and optionally
 # copies them to the phone over USB, so the phone itself never needs to go online.
 #
-#   scripts/install-models.sh                 download the recommended set (about 3.7 GB)
+#   scripts/install-models.sh                 download the recommended set (about 6 GB)
 #   scripts/install-models.sh --all           download every model in the catalog
 #   scripts/install-models.sh --only ID ...   download specific models (ids are in tools/models.json)
 #   add --push                                also copy them to the connected phone
@@ -59,7 +59,7 @@ if [ "$PUSH" = "1" ]; then
     need_adb; adb_one
     TARGET="/sdcard/Android/data/$APP_ID/files/import"
     if on_phone && [ "$DEST" = "$HOME/storage/downloads/DeepranjanAI" ]; then
-        # The files are already on this phone's storage: copy them there, without sending 3.7 GB through adb.
+        # The files are already on this phone's storage: copy them there, without sending 6 GB through adb.
         adb shell "mkdir -p $TARGET" >/dev/null 2>&1 || die "Could not reach the app's folder. Open the app once, then run this again."
         for f in "${FILES[@]}"; do
             n=$(basename "$f"); echo "push      $n"

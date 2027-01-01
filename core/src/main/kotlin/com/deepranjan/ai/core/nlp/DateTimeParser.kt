@@ -34,7 +34,7 @@ object DateTimeParser {
         fun add(n: Int, vararg w: String) = w.forEach { put(it, n) }
         add(1, "एक", "ek", "one"); add(2, "दो", "do", "two"); add(3, "तीन", "teen", "tin", "three")
         add(4, "चार", "char", "chaar", "four"); add(5, "पाँच", "पांच", "paanch", "panch", "five")
-        add(6, "छह", "छः", "छे", "chhe", "chhah", "cheh", "chhe", "six"); add(7, "सात", "saat", "sat", "seven")
+        add(6, "छह", "छः", "छे", "छ", "छै", "chhe", "chhah", "cheh", "chhe", "six"); add(7, "सात", "saat", "sat", "seven")
         add(8, "आठ", "aath", "aat", "eight"); add(9, "नौ", "nau", "nine"); add(10, "दस", "das", "dus", "ten")
         add(11, "ग्यारह", "gyarah", "gyaarah", "eleven"); add(12, "बारह", "barah", "baarah", "twelve")
         add(13, "तेरह", "terah"); add(14, "चौदह", "chaudah"); add(15, "पंद्रह", "पन्द्रह", "pandrah")
@@ -285,6 +285,15 @@ object DateTimeParser {
             return when (m.groupValues[1]) {
                 "saadhe", "sadhe", "sade", "साढ़े", "साढे" -> clock(h, 30, "", part, false)
                 "sava", "sawa", "सवा" -> clock(h, 15, "", part, false)
+                else -> clock(h, 0, "", part, false).minusMinutes(15)
+            }
+        }
+        // The same in English: "quarter to seven", "half past 4", "quarter past nine".
+        Regex("$B(quarter to|quarter past|half past)\\s+($numAlt)$E").find(t)?.let { m ->
+            val h = number(m.groupValues[2]) ?: return@let
+            return when (m.groupValues[1]) {
+                "half past" -> clock(h, 30, "", part, false)
+                "quarter past" -> clock(h, 15, "", part, false)
                 else -> clock(h, 0, "", part, false).minusMinutes(15)
             }
         }

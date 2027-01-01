@@ -13,8 +13,8 @@ Every result here says where it ran. Three places are possible:
 
 | Suite | Where | Result |
 |---|---|---|
-| Core logic (`:core:test`) | Laptop | **114 passed**, 0 failed (1.8.0) |
-| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **58 passed**, 0 failed, one of them the 20,000-request sweep (1.8.0) |
+| Core logic (`:core:test`) | Laptop | **138 passed**, 0 failed (1.10.0) |
+| Android layer on a simulated framework (`:app:testDebugUnitTest`, Robolectric) | Laptop | **72 passed**, 0 failed, one of them the 20,000-request sweep (1.10.0) |
 | Spoken everyday requests through the real Hindi speech model and the rules (1.2.0) | Laptop | **20 of 20** recordings with an expected action understood; in 2 more the speech model lost the word "torch" after the wake words. Synthetic voices |
 | Real models, 1.3.0 | Laptop | With Gemma 4 E2B: **13 passed** (see "Version 1.3.0" below); 1 failed only because the memory-search model file was not in the test folder; 4 skipped (their audio was not in the test folder); 2 not run (time limit) |
 | The assistant by voice on Android 17 (1.2.0, debug build) | Emulator (Android 17.2, x86-64, hardware-accelerated) | **Worked**: see "Version 1.2.0 by voice" below |
@@ -25,7 +25,7 @@ Every result here says where it ran. Three places are possible:
 | On-device suite (`DeviceTest`) | Emulator (Android 17, x86-64) | **9 passed**, 0 failed |
 | Acceptance run (`scripts/acceptance.sh --emulator`) | Emulator (Android 17, x86-64) | **Completes with exit code 0 and no failure** (22 report lines; the device suite inside it 9 of 9); see below for how it was run |
 | Heat protection on a real Android system (the two heat checks of the acceptance run, run on their own) | Emulator (Android 17, x86-64) | **Both passed**: running model work stopped 5.1 s after the reported temperature crossed the limit; work that ignored the stop made the app end its own process after 13.5 s |
-| Anything | **Phone** | **Not run. No physical device was available.** |
+| Hearing, both model runtimes, the model's choice of actions, spoken requests | **Phone** | See "Version 1.9 and 1.10.0" below |
 
 ## What each suite covers
 
@@ -118,7 +118,7 @@ large-v3-turbo Q5, Silero VAD. 4 threads, 4096 context.
 | Language chosen between Hindi and English only | English sample "en", Hindi sample "hi" (never Urdu) |
 | Spoken command, audio to planned item | "परसों सुबह दस बजे डॉक्टर..." became a task on the right date at 10:00 |
 | Recorded meeting to report, end to end (audio, speech detection, transcription, report) | Six utterances transcribed; report has the dispatch decision, rate card and deposit actions, and the risk |
-| "Hey Deep": 54 synthetic utterances through the app's listener, Whisper tiny, the Hindi speech model and the command rules | Noticed 54 of 54; right action for 49 of 54; first check 67 ms. On 12.3 minutes of other speech: 115 utterance starts checked, 1 passed the first check, 0 passed both |
+| "Hey Jeno": 54 synthetic utterances through the app's listener, Whisper tiny, the Hindi speech model and the command rules | Noticed 54 of 54; right action for 49 of 54; first check 67 ms. On 12.3 minutes of other speech: 115 utterance starts checked, 1 passed the first check, 0 passed both |
 | A chat reply written by the model | Told what to say: "Kal shaam 5 baje" (Latin letters for a Hinglish message, the stated time kept); Hindi message: "आठ बजे तक आ जाऊँगा"; no instruction: "Ok", with no invented time; "make it 6 instead of 5" applied |
 | A message analysed; an email drafted | Analysis names the Rs 45,000, the held dispatch, urgency high, gist in Hindi, and suggests no promise to pay; the email says only "The quotation will come on Friday" with subject, greeting and signature |
 
@@ -229,7 +229,7 @@ speed.)
 | Opens as the phone's assistant | Ran: with the app set as digital assistant, the system's "show assistant" request opened the listening sheet, it stayed up, and closed by itself when nobody spoke. The previous assistant setting was restored |
 | Calling a contact by name, dry run | Passed: a contact created for the check was found through Android's contacts and its number came out; nothing was dialled |
 | Messages: read, draft, send only after yes | Ran: the real notification listener saw a chat notification; it was read; a reply was drafted; **nothing went out before "yes"; after it exactly the shown text was delivered through the notification's reply box**; notification access was switched off again |
-| "Hey Deep" | Ran: a recorded "Hey Deep, call papa" was noticed; three recordings of other speech caused no wake-up; the listening service started with its notification and stopped cleanly |
+| "Hey Jeno" | Ran: a recorded "Hey Jeno, call papa" was noticed; three recordings of other speech caused no wake-up; the listening service started with its notification and stopped cleanly |
 | Heat protection: the AI stops at the limit | Passed (added after the complete run, run on its own): with the limit at 42 °C and the stand-in model writing, Android was told to report a battery temperature of 43 °C. The work stopped 5.1 s later (the check interval is 3 s), the model was unloaded, the notification appeared, new work was refused and the assistant said why in English and Hindi; at a reported 40 °C it was still refused, at 38 °C it worked again and the "cooled down" notification appeared. The real reading (25.0 °C) was restored |
 | Heat protection, last resort | Passed (added after the complete run; this part of the script was run on its own): work that ignored every request to stop was running when the reported temperature went over the limit. Android's log shows the app's process ending 13.5 s later, and the notification "Deepranjan AI was closed: the phone is too hot" was there afterwards |
 | Memory released after use | Ran: 376 MB with the stand-in model loaded, 153 MB after release |
@@ -283,14 +283,14 @@ recognition, rules, actions and speech output all ran. Voices were synthetic.
 | "टॉर्च जला दो" | Heard as "तो जला दो"; answered "Torch on" (the emulator has no lamp to look at) |
 | "कैमरा खोलो" | The camera app came to the front |
 | Listening on after an answer | "Anything else?" was shown, it listened, and closed by itself after silence |
-| "Hey Deep, अभी कितने बजे हैं", no touch | The sheet opened by itself, answered, listened on, closed |
-| "Hey Deep, call papa" with no such contact | The sheet opened and asked who that is |
+| "Hey Jeno, अभी कितने बजे हैं", no touch | The sheet opened by itself, answered, listened on, closed |
+| "Hey Jeno, call papa" with no such contact | The sheet opened and asked who that is |
 | Assistant button on a phone locked with a PIN | Android asked for the PIN; nothing listened before the unlock |
 | Crashes or freezes of the app during the session | None in the device log |
 
 What this found and what was changed: a recognition that had been abandoned (button pressed again) kept the
 next request waiting, and is now stopped; the speech model's spellings of "torch", "alarm", "खोलो" and "बजे"
-are now understood; an everyday request after "Hey Deep" was ignored when the wake words were garbled; "who
+are now understood; an everyday request after "Hey Jeno" was ignored when the wake words were garbled; "who
 is papa?" showed Yes / No buttons.
 
 Not checked there: a language model (open questions), messages (WhatsApp is not on the emulator), a real
@@ -458,6 +458,130 @@ is not in it; the language model's answers are not in it (they take seconds each
 replaced by recorders in the sweep (the emulator has no SIM, contacts or WhatsApp); and an emulator is several
 times faster than the phone.
 
+## Version 1.8.2: a question left open swallowed whatever was said next
+
+Reported from the phone on 1.8.1: "whatever I ask, it only talks about contacts". Cause: once the assistant had
+asked "who is that in your contacts?" (or "what shall I write?"), the next sentences were taken for the answer,
+for up to three minutes and across openings of the sheet. The 20,000-request sweep had not found it because it
+cleared open questions before every request; real use is one conversation.
+
+| Checked | Where | Result |
+|---|---|---|
+| The sweep again as one long conversation: nothing reset, and before every third request a question left open | Laptop | First run 95.7% (880 requests were written into a WhatsApp message); after the correction see the figures in the run |
+| A name that is not in the contacts ends the question; a request the rules know is carried out instead | Laptop | Pass |
+| "इसका जवाब क्या है", "mail kaise likhte hain", "... the text ..." no longer start a reply, an email or an SMS | Laptop | Pass |
+| The sheet and "Hey Jeno" begin every new request with no question open | Laptop | Compiles; checked on the emulator with the device sweep |
+
+## Version 1.8.3: the model on the phone answers questions on any subject
+
+Asked for: with no internet, the language model on the phone should answer whatever is asked.
+
+| Checked | Where | Result |
+|---|---|---|
+| Forty questions on any subject (geography, science, history, business, tax, health, daily life, a joke) in Hindi, Hinglish and English, by the spoken-answer path, Gemma 4 E2B | Laptop | 40 right, none refused; 5 s each on four laptop threads |
+| A saved fact, an unknown phone number, today's gold price, misheard words, a long question, advice | Laptop, Gemma 4 E2B | Still right: the fact is used, nothing is invented |
+| "GST का काम कैसे होता है", "business plan कैसे बनाते हैं", "meeting में क्या बोलना चाहिए" were answered with the day's plan because of the words काम, plan, meeting; they now go to the model | Laptop | Pass |
+| The 20,352-request sweep, one by one and as one conversation | Laptop | 20,352 and 20,350 right |
+
+Not checked: on the phone, where each answer takes several times longer; the emulator sweep was not repeated for
+this version (the change is in the model's instructions and one routing rule).
+
+## Version 1.9 and 1.10.0: on the phone itself
+
+From 31 December 2026 the Nothing Phone (2a) Plus was connected by cable, and everything marked **Phone** ran on
+it. *Model alone* means the language model driven on the phone by a small test program with the app's own
+instructions (written out of the code), without microphone or screens; the action it named was compared with what
+was wanted and nothing was carried out.
+
+### Found on the phone and changed (1.9.x)
+
+| Found | Result after the change |
+|---|---|
+| The app's own streaming Hindi model heard 3 of 12 spoken requests right across a room | The phone's own on-device recognition is used: 11 of 14 right, about 1 s after the last word |
+| Six silent seconds after every sentence; the word after a pause lost; room talk taken as a question | Fixed |
+| Every request refused at 42 °C, which the phone reaches while charging | Limit 46 °C; hearing is never refused |
+| llama.cpp on four threads wrote 2.6 tokens a second | Two threads on the two fast cores: 4.5 |
+| The same Gemma 4 E2B through LiteRT-LM on the graphics chip | 11 to 12 tokens a second; used when its file is installed (MODEL_SELECTION.md) |
+
+### The model chooses what to do (1.10.0)
+
+The model is shown the list of what the phone can do (`core/agent/Tools.kt`, 23 actions, an example beside each)
+and answers with one of them or in words. Four sets of requests were written one after another
+(`engine/src/test/resources/action-requests*.tsv`). A set is **unseen** only in the run made before its results
+were looked at.
+
+| Instructions | Set | Where | Actions right | Questions answered in words |
+|---|---|---|---|---|
+| Action list only appended | first | Phone, LiteRT-LM | 0 of 9 ("ठीक है, मैं WhatsApp चालू कर देता हूँ", nothing done) | |
+| Two kinds of reply (do, or answer) | first (40 + 48) | Phone, LiteRT-LM | 34 of 40 | 47 of 48 |
+| Seven examples | **second, unseen** (30 + 6) | Phone, LiteRT-LM | **23 of 30** | 6 of 6 |
+| An example beside every action | **third, unseen** (30 + 6) | Phone, LiteRT-LM | **26 of 30** | 6 of 6 |
+| Final | **fourth, unseen** (25 + 6) | Phone, LiteRT-LM | **23 of 25** | 6 of 6 |
+| Final | first | Phone, LiteRT-LM | 37 of 40 | 46 of 48 |
+| Final | first to third; **fourth, unseen** | Laptop, llama.cpp, same model file | 95 of 100; **23 of 25** | 18 of 20; 6 of 6 |
+
+In the app the rules look first: for the fourth set they took 14 of 25, all right, and the model 10 of the other
+11: **24 of 25**. Misses left: a request acknowledged in words and not done; the battery asked about in an unusual
+wording; the next song given for the song before. A message or email is opened as a draft (SECURITY.md). "bluetooth chalu karna hai" and "hotspot on karna hai" were noted as
+tasks by a rule; work said without a day or hour now goes to the model first and is noted only when it names
+nothing to do on the phone. Laptop: `ToolsTest` 10, `ModelChoosesTheActionTest` 8, `FastPathTest`, pass.
+
+### Half a second instead of five (1.10.0)
+
+Every request after the second began its answer about 5 s late, whatever its length: the runtime is quick only
+with the conversation it worked on last, and each request used a copy (`clone`) of a kept one. Now a conversation
+answers one request and is closed, and the next one reads the instructions straight after the answer.
+
+| All 88 requests of the first set, phone, model alone | 1.9.3 | 1.10.0 |
+|---|---|---|
+| Answer begins, median | 5.3 s | 0.56 s (nine in ten within 0.63 s) |
+| An action complete, median | 6.9 s | 1.6 s |
+| An answer in words complete, median | 11.8 s | 6.0 s |
+| Reading the next request's instructions, where nobody waits | | 4.3 s |
+| Free memory | 1.5 GB | 1.6 to 2.1 GB |
+
+Spoken end to end on the phone (1.10.0): "यार यहाँ कुछ दिख नहीं रहा, ज़रा उजाला कर दो" was heard word for word,
+the model chose the torch and it came on, 5.3 s after the words. Of those, about 2 s were "एक मिनट, देख रहा हूँ",
+said 1.2 s after every request and slowing the model while it was spoken; it now waits 3.5 s. Not measured again
+after that change.
+
+### English words in the bundled Hindi voice (1.10.0)
+
+`EnglishInHindi` writes English words in Devanagari for the bundled Piper voice (30,435 words from the CMU
+Pronouncing Dictionary, 815 names and business words by hand, a spelling rule for the rest). Ten Hinglish sentences
+spoken and written down again by the Hindi speech model: before, most English words were lost ("मार्केटिन का बदलित यू");
+after, all ten right or nearly right ("मार्केटिंग का बजट रिव्यू"). Laptop, `EnglishInHindiTest` 9, pass.
+
+### Reported by the user on 1.10.0 and changed (1.10.0, same version)
+
+| Report | Found | Change |
+|---|---|---|
+| "Hey Jeno" does nothing | The setting was off on the phone (the notification's "Stop listening" switches it off). Also, twice the wake words were caught but the request after them came out as "" from the app's own speech model, and the app then did nothing | A request not caught after "Hey Jeno" is asked for again in the assistant sheet, with the phone's own recognition. Why listening is off or stopped is now written in the app's record |
+| "Play songs" opens the app but nothing plays | YouTube has no "play this" entry, so only its search results were shown; other music apps were never checked | YouTube songs go to YouTube Music when it is installed; 7 s after any player is asked, if nothing plays it is given the play key, and the result is written in the record |
+
+Neither was tried on the phone after the change: opening other apps and the wake-word switch are left to the user.
+
+### Reported again on 1.10.0: slow wake words, apps not opening, calls that ask first (1.10.0, same version)
+
+Spoken on the phone through the laptop speaker, synthetic Hindi voice (Piper), the app's record read afterwards.
+
+| Found | Change | Measured after |
+|---|---|---|
+| The request after the wake words was written by the app's small model ("हे दीप, बैटरी कितनी है" -> "प्रतीपेटरी कितनी है") after a 1.4 s pause, and dropped when garbled | The phone's own recognition gets the sound of every utterance live from its start (Android 13 audio source, nothing stored); an utterance that is not the wake words is dropped at once. A short complete request is ended 0.35 s after its last word. After the wake words nothing is dropped in silence: a request not made out is asked for again | "…बैटरी कितनी है": written 0.9 s after the last word, answer ready at 1.4 s. "…अभी कितने बजे हैं": answer at 1.3 s, first sound at 2.2 s. Before: answer at 2.7 s |
+| The language model was unloaded after 5 idle minutes; the next question waited 16 s for loading and reading | While the wake words are on, the model on the graphics chip stays loaded (Android can still take the memory back); it is loaded when listening starts and made ready the moment the wake words are heard | Light request by the model, 17 s before, not re-measured in the same conditions |
+| Wake words changed to "Hey Jeno" at the user's request | Small model, prompt and spellings; the phone's recognition is told to expect "हे जेनो" and its words count as a second opinion | Recognised in 7 of 11 tries with the synthetic voice, which the phone often writes as "हे यू कनऊ"; a real voice has not been measured |
+| "Open YouTube": the phone wrote "हे यू कनऊ यूट्यूब खोलो" and no app of that name was found; every "open" read all app names (1.5 s) | An app name is also looked for in its last words; the app list is kept 5 minutes | YouTube opened; answer 0.33 s after the words were written |
+| "Call X" asked for a confirmation | Placed at once (the best-matching contact, its name said); asked only when several contacts match equally, or with "Ask before every call" on | Not tried on the phone: no real call was placed |
+| "Play Arijit Singh songs" | "Press play": an accessibility service the user switches on, limited to music apps and to ten seconds after a request. The app's search for the song is opened and the matching result pressed (`ResultPick`, 5 tests: never the search box or an advertisement; "अरीजीत" matches "Arijit") | Before: YouTube Music opened and stayed paused at 0:00, even after the play key. After: not yet tried on the phone, the service has to be switched on there by the user (it was, and see the row after next) |
+| Reported by the user, in their own voice: "हे जेनो, operating system का roadmap GPT से तैयार करो" was heard as "गपीटी"; asked "Gemini से", the model refused ("मैं नहीं जानता"); and the roadmap should go into their goals | The model's instructions: misheard names and English words are read for what was most likely meant, and a task asked of another AI is done by the assistant itself. New action `goal_plan`: the model writes 5 to 10 steps with weeks, kept as a goal with one task per step | Laptop: `GoalPlanTest` 3, `ModelChoosesTheActionTest` (goal and its three tasks saved, in order, target date 12 weeks on). Not yet tried on the phone |
+| "Play" in YouTube and Spotify, with "Press play" switched on by the user | Fixed on the way: the "Did you mean" line, Spotify's "Add … to My Library" button (it added a playlist to the user's library once) and the small player at the bottom (it resumed the last song) are never pressed; after a playlist opens, its own play button is pressed | Phone: YouTube played "Agar Tum Saath Ho (Arijit Singh)"; Spotify played "Raat Kali Ek Khwab Men Aai (Kishore Kumar)"; "हे जेनो, यूट्यूब पर अरिजीत सिंह के गाने चलाओ" played from the wake words on, about 5 s after the last word |
+
+The bundled Hindi voice takes 0.4 to 1.1 s to its first sound; the phone has no offline Hindi voice of its own
+installed, which would start faster.
+
+Not checked in this version: the emulator sweep and the acceptance run; calls, messages, alarms, timers and
+opening other apps on the phone (their choice was compared, not carried out).
+
 ## Not verified
 
 These could not be checked without the phone. They are the things to look at first.
@@ -482,7 +606,7 @@ These could not be checked without the phone. They are the things to look at fir
 | Which button or gesture opens the assistant on the Nothing Phone | Setting the app as the digital assistant and the system's "show assistant" request work on the emulator. How Nothing OS maps the power button or a gesture to the assistant was not checked | Settings > Phone actions > Choose; then try the gesture |
 | A real call | The acceptance run resolves a spoken name to the right number and stops there, on purpose. `TelecomManager.placeCall` itself has not run | Say "call" and the name of someone who will not mind |
 | Real WhatsApp notifications | The listener, the parsing and the reply path are proven with a notification built like a messenger's. WhatsApp's own notifications (their titles for groups, several unread chats, business accounts) were not available to test | Ask it to read and answer a real message; check what it shows before saying yes |
-| "Hey Deep" with a real voice | Measured only with synthetic voices on the laptop, and with a recording on the emulator. Recognition of your voice, false wake-ups from a television or other people, and battery use are unknown | Switch it on for a day; Settings shows what it last heard and how often it woke |
+| "Hey Jeno" with a real voice | Measured only with synthetic voices on the laptop, and with a recording on the emulator. Recognition of your voice, false wake-ups from a television or other people, and battery use are unknown | Switch it on for a day; Settings shows what it last heard and how often it woke |
 | Android's "restricted settings" step | An app installed from a file may have notification access greyed out until "Allow restricted settings" is chosen in the app's info page. Not seen on the emulator (adb installs are exempt) | PHONE.md, step 6 |
 | `scripts/phone.sh` inside Termux | Syntax-checked; its status and error paths were run in a simulated environment; package installation, the storage prompt, the installer and wireless-debugging pairing have not been executed | PHONE.md |
 | "Install from a folder" with Android's real folder picker | Unit-tested against a stand-in provider only | PHONE.md, step 4 |

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Presses the result asked for in a music or video app, and types a question into ChatGPT or Gemini and reads the answer, when asked. Only in these apps. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:notificationTimeout="250"
+    android:packageNames="com.google.android.youtube,com.google.android.apps.youtube.music,com.spotify.music,com.jio.media.jiobeats,com.gaana,com.bsbportal.music,com.amazon.mp3,com.rapido.passenger,com.olacabs.customer,com.ubercab,com.openai.chatgpt,com.google.android.apps.bard"
+    android:description="@string/play_tapper_description" />

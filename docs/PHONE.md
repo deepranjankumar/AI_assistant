@@ -17,7 +17,7 @@ Two files in `dist/` are committed for this purpose:
 | `dist/DeepranjanAI-release.apk` | The app, arm64, signed with your release key (about 77 MB) |
 | `dist/DeepranjanAI-acceptance-tests.apk` | The on-phone checks for that exact build, signed with the same key (about 5 MB) |
 
-The AI models (about 3.7 GB) are too large for a repository. The phone downloads them once,
+The AI models (about 6 GB) are too large for a repository. The phone downloads them once,
 directly from their publishers, and verifies each against the SHA-256 recorded in
 `tools/models.json`. That download is the only step that needs the internet.
 

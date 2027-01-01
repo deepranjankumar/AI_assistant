@@ -58,14 +58,15 @@ class HeatProtectionTest {
 
     @Test fun theLimitIsASettingThatIsKept() = runBlocking {
         assertEquals(HeatPolicy.DEFAULT_LIMIT_C, AppSettings().heatLimitC)
-        assertEquals(42, graph.settings.get().heatLimitC)
-        graph.settings.update { it.copy(heatLimitC = 46) }
-        assertEquals(46, graph.settings.get().heatLimitC)
+        assertEquals(HeatPolicy.DEFAULT_LIMIT_C, graph.settings.get().heatLimitC)
+        graph.settings.update { it.copy(heatLimitC = 44) }
+        assertEquals(44, graph.settings.get().heatLimitC)
         graph.settings.update { it.copy(threads = 4) }                 // another change leaves it alone
-        assertEquals(46, graph.settings.get().heatLimitC)
+        assertEquals(44, graph.settings.get().heatLimitC)
     }
 
     @Test fun aiWorkIsRefusedAboveTheChosenLimitAndAllowedBelowIt() = runBlocking {
+        graph.settings.update { it.copy(heatLimitC = 42) }
         battery(41.5)
         assertEquals("ran", graph.heat.guard({}) { "ran" })
         battery(42.0)
@@ -87,6 +88,7 @@ class HeatProtectionTest {
     }
 
     @Test fun runningWorkIsStoppedAndTheUserIsToldAndToldAgainWhenItHasCooled() = runTest {
+        graph.settings.update { it.copy(heatLimitC = 42) }
         battery(36.0)
         val guard = HeatProtection.create(app, graph.settings, backgroundScope)
         assertNull(heatNotice())

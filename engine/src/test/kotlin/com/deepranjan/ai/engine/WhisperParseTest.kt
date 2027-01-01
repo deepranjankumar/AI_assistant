@@ -21,4 +21,17 @@ class WhisperParseTest {
         assertEquals(0, WhisperModel.parse("lang=\n").segments.size)
         assertEquals("", WhisperModel.parse("").language)
     }
+
+    /** The fast cores are found from each core's top speed, as on the phones this runs on. */
+    @Test fun theFastCoresOfAPhoneAreFound() {
+        fun cores(vararg speeds: Long) = FastCores.pick(speeds.mapIndexed { n, s -> n to s })
+        // Dimensity 7350: six cores at 2.0 GHz, two at 3.0 GHz (cores 6 and 7).
+        assertEquals(2 to 0xC0L, cores(2_000_000, 2_000_000, 2_000_000, 2_000_000, 2_000_000, 2_000_000, 3_000_000, 3_000_000))
+        // One prime core, three big, four small: the prime and the big ones.
+        assertEquals(4 to 0xF0L, cores(2_000_000, 2_000_000, 2_000_000, 2_000_000, 2_800_000, 2_800_000, 2_800_000, 3_200_000))
+        assertEquals(4 to 0xF0L, cores(1_800_000, 1_800_000, 1_800_000, 1_800_000, 2_200_000, 2_200_000, 2_200_000, 3_000_000))
+        // All alike, or not known: no choice is made.
+        assertEquals(0 to 0L, cores(2_400_000, 2_400_000, 2_400_000, 2_400_000))
+        assertEquals(0 to 0L, cores())
+    }
 }

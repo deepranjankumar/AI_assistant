@@ -32,6 +32,10 @@ interface PhoneControl {
     fun search(query: String): Boolean
     /** Has a music app play [query] (anything when empty); [app] names one, or is empty for the phone's usual one. */
     fun play(query: String, app: String): Boolean = false
+    /** Whether the assistant can press the result in a music app itself (the "press play" accessibility service is on). */
+    fun canPress(): Boolean = false
+    /** Types [place] as the destination in the ride app [app] that was just opened; false when this cannot be done. */
+    fun fillPlace(app: String, place: String): Boolean = false
     /** Shows today's news in the phone's news app or browser. */
     fun news(): Boolean = false
     /** Puts the system's own switch for this on screen. */
@@ -69,21 +73,99 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, to.coerceIn(0, max), AudioManager.FLAG_SHOW_UI); true
     }.getOrDefault(false)
 
-    private val musicPackages = mapOf("YouTube" to "com.google.android.youtube", "Spotify" to "com.spotify.music", "JioSaavn" to "com.jio.media.jiobeats", "Gaana" to "com.gaana", "Wynk Music" to "com.bsbportal.music")
+    private val musicPackages = mapOf("YouTube Music" to YT_MUSIC, "YouTube" to "com.google.android.youtube", "Spotify" to "com.spotify.music",
+        "JioSaavn" to "com.jio.media.jiobeats", "Gaana" to "com.gaana", "Wynk Music" to "com.bsbportal.music", "Amazon Music" to "com.amazon.mp3")
+
+    private fun note(line: String) = (context.applicationContext as? App)?.graph?.note(line)
+
+    override fun canPress() = PlayTapper.instance != null
+
+    override fun fillPlace(app: String, place: String): Boolean {
+        val tapper = PlayTapper.instance ?: return false
+        val pkg = launchers()[app] ?: return false
+        tapper.fillPlace(pkg, place) { what -> note("ride: $what in $app") }
+        return true
+    }
+
+    private fun installed(pkg: String) = context.packageManager.getLaunchIntentForPackage(pkg) != null
+
+    /** The app's own search for [q], the screen the result is pressed on. */
+    private fun openSearch(pkg: String, q: String): Boolean = when (pkg) {
+        "com.google.android.youtube" -> start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q)) ||
+            start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))).setPackage(pkg))
+        YT_MUSIC -> start(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=" + Uri.encode(q))).setPackage(pkg))
+        "com.spotify.music" -> start(Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(q))).setPackage(pkg))
+        else -> start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q)) ||
+            start(Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q))
+    }
 
     override fun play(query: String, app: String): Boolean {
-        val pkg = musicPackages[app]
-        val onYouTube = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query.ifBlank { "songs" })))
-        // YouTube has no "play this" entry; its search is the nearest thing.
-        if (app == "YouTube") return start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, query.ifBlank { "songs" })) || start(onYouTube)
+        val pkg = musicPackages.entries.firstOrNull { it.key.equals(app.trim(), ignoreCase = true) }?.value
+        // With "press play" on: the app is opened on its search for the song, and the matching result is pressed, so
+        // that it plays, in YouTube as in Spotify. No app named: YouTube, which plays without signing in.
+        PlayTapper.instance?.let { tapper ->
+            val q = query.ifBlank { "songs" }
+            val target = pkg?.takeIf { installed(it) } ?: listOf("com.google.android.youtube", YT_MUSIC, "com.spotify.music").firstOrNull { installed(it) }
+            if (target != null && openSearch(target, q)) {
+                tapper.press(target, q) { what ->
+                    note("play: $what in $target")
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ note(if (audio.isMusicActive) "play: $target is playing" else "play: $target: NOTHING PLAYS after the press") }, PLAY_KEY_WAIT_MS + 1_000)
+                }
+                return true
+            }
+        }
         fun fromSearch() = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
             .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, query)
-        if (pkg != null && start(fromSearch().setPackage(pkg))) return true
-        // Several music apps and none chosen as the usual one: Android would stop and ask which. One of them is taken instead.
         val able = context.packageManager.queryIntentActivities(fromSearch(), 0).map { it.activityInfo.packageName }
+        val onYouTube = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query.ifBlank { "songs" })))
+        if (pkg == "com.google.android.youtube") {
+            // YouTube itself has no "play this" entry: asked, it only shows search results and nothing plays (reported
+            // from the phone). YouTube Music is the same service and plays what is asked for, so it is used when it is there.
+            if (YT_MUSIC in able && start(fromSearch().setPackage(YT_MUSIC))) { makeSurePlaying("YouTube Music"); return true }
+            note("play: YouTube can only show search results for \"$query\"; nothing starts by itself")
+            return start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, query.ifBlank { "songs" })) || start(onYouTube)
+        }
+        if (pkg != null && pkg in able && start(fromSearch().setPackage(pkg))) { makeSurePlaying(app); return true }
+        // Several music apps and none chosen as the usual one: Android would stop and ask which. One of them is taken instead.
         val usual = context.packageManager.resolveActivity(fromSearch(), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        val pick = if (usual != null && usual in able) usual else (listOf("com.google.android.apps.youtube.music") + musicPackages.values).firstOrNull { it in able } ?: able.firstOrNull()
-        return (pick != null && start(fromSearch().setPackage(pick))) || start(fromSearch()) || (query.isNotBlank() && start(onYouTube))
+        val pick = if (usual != null && usual in able) usual else (listOf(YT_MUSIC) + musicPackages.values).firstOrNull { it in able } ?: able.firstOrNull()
+        if (pick != null && start(fromSearch().setPackage(pick))) { makeSurePlaying(pick); return true }
+        note("play: no music app on this phone takes a \"play this\" request; YouTube search is shown instead")
+        return start(fromSearch()) || (query.isNotBlank() && start(onYouTube))
+    }
+
+    /**
+     * A music app asked to play is sometimes only opened: it shows its screen and waits (reported from the phone). A
+     * few seconds later, when nothing is playing, it is given the play key, the same as the button on earphones; what
+     * happened goes in the app's record.
+     */
+    private fun makeSurePlaying(player: String) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        main.postDelayed({
+            if (audio.isMusicActive) { note("play: $player is playing"); return@postDelayed }
+            // Seen on the phone: YouTube Music loaded the songs and stayed paused, and the play key did not reach it. With
+            // notification access (given for reading messages) the player's own session is asked to play instead.
+            val how = if (playSession()) "asked its session to play" else { press(KeyEvent.KEYCODE_MEDIA_PLAY); "pressed the play key" }
+            main.postDelayed({ note(if (audio.isMusicActive) "play: $player only opened; it plays after this app $how" else "play: $player opened but NOTHING PLAYS, even after this app $how") }, PLAY_KEY_WAIT_MS)
+        }, PLAY_CHECK_MS)
+    }
+
+    /** The newest media session that is not playing is told to play. False without notification access. */
+    private fun playSession(): Boolean = runCatching {
+        val msm = context.getSystemService(android.media.session.MediaSessionManager::class.java)
+        val sessions = msm.getActiveSessions(android.content.ComponentName(context, MessageListener::class.java))
+        val c = sessions.firstOrNull { it.packageName != context.packageName && it.playbackState?.state != android.media.session.PlaybackState.STATE_PLAYING } ?: return false
+        c.transportControls.play(); true
+    }.getOrDefault(false)
+
+    private fun press(code: Int) { audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
+
+    private companion object {
+        const val YT_MUSIC = "com.google.android.apps.youtube.music"
+        const val APPS_KEPT_MS = 5 * 60_000L
+        /** Long enough for the assistant's own short sentence ("… चला रहा हूँ") to end, which also counts as music. */
+        const val PLAY_CHECK_MS = 7_000L
+        const val PLAY_KEY_WAIT_MS = 3_000L
     }
 
     override fun news(): Boolean {
@@ -109,7 +191,7 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
             QuickCommand.Media.Key.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT
             QuickCommand.Media.Key.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
         }
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        press(code)
         // "Play music" with nothing to resume: the key does nothing, so ask the music app to play something.
         if (key == QuickCommand.Media.Key.PLAY) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (!audio.isMusicActive) play("", "") }, 1500)
         true
@@ -127,13 +209,27 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
     override fun timer(seconds: Int) = start(Intent(AlarmClock.ACTION_SET_TIMER)
         .putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
 
-    private fun launchers() = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+    /**
+     * The phone's apps by their names, read once and kept for a few minutes: reading every app's name took about 1.5 s
+     * on the phone, before every "open ..." request.
+     */
+    @Volatile private var appList: Pair<Long, Map<String, String>>? = null
+    private fun launchers(): Map<String, String> {
+        appList?.takeIf { android.os.SystemClock.elapsedRealtime() - it.first < APPS_KEPT_MS }?.let { return it.second }
+        val pm = context.packageManager
+        val m = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .associate { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+        appList = android.os.SystemClock.elapsedRealtime() to m
+        return m
+    }
+    /** Reads the list ahead of the first request, beside everything else. */
+    fun warmUp() { Thread { runCatching { launchers() } }.start() }
 
-    override fun apps(): List<String> = launchers().map { it.loadLabel(context.packageManager).toString() }.distinct()
+    override fun apps(): List<String> = launchers().keys.toList()
 
     override fun open(app: String): Boolean {
-        val r = launchers().firstOrNull { it.loadLabel(context.packageManager).toString() == app } ?: return false
-        return start(context.packageManager.getLaunchIntentForPackage(r.activityInfo.packageName) ?: return false)
+        val pkg = launchers()[app] ?: run { appList = null; launchers()[app] } ?: return false
+        return start(context.packageManager.getLaunchIntentForPackage(pkg) ?: return false)
     }
 
     override fun navigate(place: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))))

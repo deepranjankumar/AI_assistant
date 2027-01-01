@@ -30,7 +30,7 @@
 | Download stays at "Waiting for network" | "Download on Wi-Fi only" is on and the phone is on mobile data. |
 | "failed verification (checksum mismatch)" | The file was corrupted or changed. It was discarded. Download again. |
 | "Install copied files" finds nothing | Open the app once before running `install-models --push` (the import folder is created on first start), then push again. If the script reported copying to `Download/DeepranjanAI` instead, use **Import from file** and pick each file there. |
-| "Not enough free storage" | The recommended set needs about 4 GB plus working space. |
+| "Not enough free storage" | The recommended set needs about 6 GB plus working space. |
 | Language model will not load | Check free RAM; close other apps. Settings > AI > Memory use > Memory saver; Context size > 2048. |
 | An imported model does not work | It must be a GGUF chat model (language), a GGUF embedding model, or a whisper.cpp `ggml` file (speech), in a format this llama.cpp/whisper.cpp version supports. |
 
@@ -59,7 +59,7 @@
 | English is written in Devanagari | Expected with the Hindi-tuned model. For mostly-English speech set "I speak" to English and install large-v3-turbo. |
 | It cut me off / kept listening | Recording stops after about 1.6 s of silence; in a noisy room tap the button to stop. |
 
-## Phone actions and "Hey Deep"
+## Phone actions and "Hey Jeno"
 
 | Problem | Fix |
 |---|---|
@@ -76,10 +76,13 @@
 | The sheet opens but says the microphone is not allowed | Press Allow when it asks, or Settings > Reliability > Microphone |
 | The sheet opens, I speak, and it takes long | The first request loads the speech model, and anything that is not a phone command loads the language model too. Later requests are faster while the models stay in memory |
 | On the lock screen it asks me to unlock | That is the default. Settings > Phone actions > Allow on the lock screen changes it |
-| "Hey Deep" does not react | Check Settings > Phone actions shows "Listening". Say it a little slower and louder, then pause or continue with the request. The line "Last heard" shows what it understood |
-| "Hey Deep" reacts but ignores the request | "Last heard: Ignored (not for me)" means the speech model did not hear a request addressed to it. Say "Hey Deep", wait for the beep, then speak |
-| "Hey Deep" stopped after a restart | Android does not let a microphone service start by itself. Open the app once |
-| Battery drains faster | The microphone is always open while "Hey Deep" is on. Switch it off and use the microphone button |
+| "Hey Jeno" does not react | Check Settings > Phone actions shows "Listening". Say it a little slower and louder, then pause or continue with the request. The line "Last heard" shows what it understood |
+| "Hey Jeno" reacts but ignores the request | "Last heard: Ignored (not for me)" means the speech model did not hear a request addressed to it. Say "Hey Jeno", wait for the beep, then speak |
+| "Hey Jeno" is off although you switched it on | "Stop listening" on its notification switches the feature off, not only for now. Switch it on again in Settings > Phone actions |
+| "Play ..." opens YouTube Music but it stays at 0:00 | Seen on the test phone: the app was opened and asked, but loaded nothing. Open YouTube Music yourself once and finish any sign-in or welcome screen. Also give Deepranjan AI notification access (Settings > Phone actions): the app then tells the player directly to play, which is more reliable than the play key |
+| "Play ..." opens the music app but nothing plays | Plain YouTube can only show search results; with YouTube Music installed the song is played there. Any other player that only opens is given the play key after a few seconds. If nothing plays, the app's record (`adb logcat -s DEEP`) says which player was asked |
+| "Hey Jeno" stopped after a restart | Android does not let a microphone service start by itself. Open the app once |
+| Battery drains faster | The microphone is always open while "Hey Jeno" is on. Switch it off and use the microphone button |
 
 ## Briefings and reminders
 

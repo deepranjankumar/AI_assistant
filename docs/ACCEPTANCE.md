@@ -8,7 +8,7 @@ scripts/acceptance.sh                # Windows: scripts\acceptance.ps1
 
 Connect the phone by USB with USB debugging on, keep it unlocked and plugged in, and run it. It
 takes roughly 30 to 60 minutes the first time, most of it downloading and copying the models
-(about 3.7 GB) and measuring the language model.
+(about 6 GB) and measuring the language model.
 
 It ends with a report that says **READY**, **WORKS with some things slower than the target**, or
 **NOT READY**, and for anything that is not a plain pass, what to change.
@@ -45,7 +45,7 @@ It ends with a report that says **READY**, **WORKS with some things slower than 
 | Assistant button | Makes the app the phone's digital assistant for a moment, sends the assistant key, and checks that the listening sheet opens; then puts the previous assistant back | opens; 1.5 s or less |
 | Calling by name | Looks up a contact by its spoken name through the phone's contacts and checks the right number comes out. **Nothing is dialled** | right number |
 | Messages | Posts a stand-in chat notification, has it read, drafts a reply, checks that nothing is sent before "yes" and exactly the draft is sent after it | sent only after yes; draft in 20 s or less |
-| "Hey Deep" (only if the optional wake-word model is installed) | Plays a recorded "Hey Deep, call papa" and other speech to the listener's own code; starts and stops the listening service | noticed, no false wake-up; 0.7 s or less per check |
+| "Hey Jeno" (only if the optional wake-word model is installed) | Plays a recorded "Hey Jeno, call papa" and other speech to the listener's own code; starts and stops the listening service | noticed, no false wake-up; 0.7 s or less per check |
 | Heat protection | While the language model is writing, the phone is told to report a battery temperature one degree above the limit (only the reported number changes; nothing is heated, and the real reading is restored). Checks that the work stops, the model is unloaded, a notification appears, new work is refused, and it works again after "cooling" | stops; within 6 s |
 | Heat protection, last resort | Work that ignores every request to stop is started and the reported temperature is raised over the limit. The app must end its own process and leave a notification saying why | process ended, notification present |
 | Offline | The in-app isolation test with the language model running: bytes sent and received must be zero | 0 and 0 |

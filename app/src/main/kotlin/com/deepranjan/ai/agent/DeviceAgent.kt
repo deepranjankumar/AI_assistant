@@ -97,10 +97,28 @@ class DeviceAgent(
     internal fun agePending(ms: Long) { pendingSince -= ms }
 
     /** @return the answer when [said] was a phone action or the reply to a question about one; null otherwise. */
-    suspend fun handle(said: String): AssistantReply? {
+    /** @param rules whether a new request may be read by the rules; false leaves it to the model, and only the answer to this agent's own question is taken */
+    /** @param passOn a name no contact fits is left to the model (when there is one) instead of being asked about */
+    suspend fun handle(said: String, rules: Boolean = true, passOn: Boolean = false): AssistantReply? {
         val s = settings.get()
         pending?.let { p -> resolve(p, said, s)?.let { return it } }
+        if (!rules) return null
         val cmd = DeviceCommandParser.parse(said) ?: return null
+        // A name picked out of the sentence by a rule that fits no contact at all: the rule most likely misread the
+        // sentence ("रापीडो बुक करो प्रीमियम हाइड से मेरिल तक" was taken as a person). It goes on to the other rules and
+        // the model instead of asking who that is.
+        val who = when (cmd) { is DeviceCommand.Call -> cmd.who; is DeviceCommand.Message -> cmd.who; is DeviceCommand.Email -> cmd.who; else -> "" }
+        if (passOn && who.isNotBlank() && s.phoneActions && contacts.allowed() && find(who, contacts.all(), s) is Found.None) return null
+        return perform(cmd, s, sure = true)
+    }
+
+    /**
+     * Carries out a command that was understood elsewhere: the model chose it for a request no rule knows.
+     * A call it chose is never placed without asking first, whatever the setting: the model may have misread.
+     */
+    suspend fun run(cmd: DeviceCommand): AssistantReply = perform(cmd, settings.get(), sure = false)
+
+    private suspend fun perform(cmd: DeviceCommand, s: AppSettings, sure: Boolean): AssistantReply {
         pending = null
         if (!s.phoneActions) return AssistantReply(
             "Phone actions are switched off. Turn them on in Settings > Phone actions to let me call, read and answer messages, and prepare email.",
@@ -109,6 +127,8 @@ class DeviceAgent(
             "Unlock the phone first. On a locked phone I do not read or send messages, unless you allow it in Settings > Phone actions > Allow on the lock screen.",
             "${s.planner.userNameHi}, मैसेज के लिए पहले फ़ोन अनलॉक कीजिए।")
         return when (cmd) {
+            // A call is placed at once, however the request was understood: the user asked for exactly that ("if I have
+            // to tap, it is not right"). Only "Ask before every call" in Settings makes it ask.
             is DeviceCommand.Call -> call(cmd, s)
             is DeviceCommand.Reply -> reply(cmd, s)
             DeviceCommand.ReadLastMessage -> read(s)
@@ -119,6 +139,14 @@ class DeviceAgent(
     }
 
     fun cancelPending() { pending = null }
+
+    /** Something the rules understand as a request of its own (the time, a sum, a task, an app to open): never an answer to a question of mine. */
+    private fun isAnotherRequest(said: String): Boolean {
+        val now = java.time.LocalDateTime.now()
+        return com.deepranjan.ai.core.agent.QuickCommandParser.parse(said, now) != null || com.deepranjan.ai.core.assistant.Calculator.answer(said) != null ||
+            com.deepranjan.ai.core.assistant.FastPath.parse(said, now) != null || com.deepranjan.ai.core.assistant.Composer.kind(said) != null ||
+            com.deepranjan.ai.core.assistant.SeveralRequests.split(said, now) != null
+    }
 
     // ------------------------------------------------------------------ answers to my questions
 
@@ -136,8 +164,8 @@ class DeviceAgent(
                 }
                 false -> { pending = null; AssistantReply("Okay, nothing was sent.", "$hi, ठीक है, कुछ नहीं भेजा।") }
                 null -> {
-                    // A new phone command replaces the question; anything else changes the draft.
-                    if (DeviceCommandParser.parse(said) != null) { pending = null; return null }
+                    // A new request replaces the question; anything else changes the draft.
+                    if (DeviceCommandParser.parse(said) != null || isAnotherRequest(said)) { pending = null; return null }
                     val draft = draft(p.message, said, p.draft, s)
                     askToSend(p.message, draft, s)
                 }
@@ -145,7 +173,8 @@ class DeviceAgent(
             is Pending.WhatToWrite -> {
                 pending = null
                 if (answer == false) return AssistantReply("Okay, no message.", "$hi, ठीक है, मैसेज नहीं लिखा।")
-                if (DeviceCommandParser.parse(said) != null) return null
+                // The time, a sum, a task: a request of its own, never the words of the message.
+                if (DeviceCommandParser.parse(said) != null || isAnotherRequest(said)) return null
                 return write(p.contact, said, p.sms, s)
             }
             is Pending.ConfirmCall -> return when (answer) {
@@ -156,8 +185,18 @@ class DeviceAgent(
             is Pending.WhoIs -> {
                 if (answer == false) { pending = null; return AssistantReply("Okay, cancelled.", "$hi, ठीक है, रहने दिया।") }
                 if (DeviceCommandParser.parse(said) != null) { pending = null; return null }
+                // Only a name answers "who is that?". Anything the rules know as a request of its own is that request,
+                // and the question is dropped: left open, it took everything said afterwards for a name.
+                if (isAnotherRequest(said)) { pending = null; return null }
                 val pool = p.candidates.ifEmpty { contacts.all() }
                 val ranked = NameMatcher.rank(said, pool)
+                if (ranked.isEmpty()) {
+                    // One answer, and the question is over either way.
+                    pending = null
+                    val words = said.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+                    return if (words > 3 || said.contains('?')) null
+                    else AssistantReply("I could not find \"$said\" in your contacts, so nothing was done.", "$hi, यह नाम कॉन्टैक्ट में नहीं मिला। मैंने कुछ नहीं किया।")
+                }
                 val one = NameMatcher.unique(ranked) ?: ranked.singleOrNull()
                     ?: return AssistantReply(
                         if (ranked.isEmpty()) "I could not find \"$said\" in your contacts either. Say the name as it is saved, or say cancel."
@@ -234,7 +273,9 @@ class DeviceAgent(
 
     private fun callContact(c: ContactEntry, s: AppSettings, sure: Boolean): AssistantReply {
         val number = c.phones.firstOrNull() ?: return AssistantReply("${c.name} has no phone number saved.", "${s.planner.userNameHi}, ${c.name} का नंबर सेव नहीं है।")
-        if (sure && !s.askBeforeCalling) return place(c.name, number, s)
+        // One contact fits best: it is called at once, and its name is said, so a wrong one can be hung up on.
+        // Several that fit equally are asked about before this (askWho): that is a choice, not a confirmation.
+        if (!s.askBeforeCalling) return place(c.name, number, s)
         pending = Pending.ConfirmCall(c.name, number)
         return AssistantReply("Call ${c.name} ($number)? Say yes or no.", "${s.planner.userNameHi}, क्या ${c.name} को कॉल करूँ?", true)
     }

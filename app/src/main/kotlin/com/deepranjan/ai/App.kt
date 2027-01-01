@@ -61,8 +61,10 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     val trace = java.util.concurrent.ConcurrentLinkedDeque<String>()
     fun note(line: String) {
         trace.addFirst(java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) + "  " + line)
-        while (trace.size > 14) trace.pollLast()
+        while (trace.size > 24) trace.pollLast()
+        android.util.Log.i("DEEP", line)            // the same record for a computer connected by USB: adb logcat -s DEEP
     }
+    init { ai.note = ::note }
     val recorder = CommandRecorder(context)
     /** The phone's own speech recognition, where the phone has one that works on the device. */
     val phoneSpeech = com.deepranjan.ai.voice.PhoneSpeech(context) { recorder.showLevel(it) }
@@ -75,6 +77,17 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     /** Drops every question that is still open: silence is never a yes. */
     fun cancelQuestions() { deviceAgent.cancelPending(); quickAgent.cancelPending() }
     val assistant = Assistant(repo, ai, memory, planner, settings, deviceAgent, quickAgent) { scheduler.scheduleReminders() }
+    /** ChatGPT and Gemini in their own apps, for questions, plans and today's news. */
+    val otherAi = com.deepranjan.ai.agent.OtherAi(context).also { o ->
+        assistant.otherAi = o
+        quickAgent.news = {
+            o.anyApp(com.deepranjan.ai.core.agent.OtherAiAnswer.apps.getValue("gemini"))?.let { app ->
+                o.ask(app, "आज भारत की 10 सबसे बड़ी खबरें बताओ: हर खबर एक छोटी लाइन में, numbered, आसान हिंदी में।")?.let { answer ->
+                    com.deepranjan.ai.ai.AssistantReply("Today's news, from ${o.label(app)}:\n$answer", "आज की खबरें। " + com.deepranjan.ai.core.agent.OtherAiAnswer.forSpeech(answer).take(1200), endsTurn = true)
+                }
+            }
+        }
+    }
     val review = ReviewService(repo, ai, planner, settings) { scheduler.scheduleReminders() }
 
     fun databasePassphrase(): ByteArray = passphrase ?: ByteArray(0)

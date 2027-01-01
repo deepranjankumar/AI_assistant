@@ -176,4 +176,16 @@ class HeatTest {
         assertEquals(1, phone.cooledCalls)
         assertFalse(g.isHot())
     }
+
+    /** Writing down a spoken request is a moment's work: the battery limit does not refuse it, Android's own alarm does. */
+    @Test fun aSpokenRequestIsHeardOnAWarmPhone() = runTest {
+        val phone = Phone(batteryC = 43.5f, limit = 42)
+        val guard = phone.guard(this)
+        assertTrue("heavy work is refused at the limit", guard.isHot())
+        guard.checkSystemOnly()                                   // light work is not
+        phone.level = 3
+        val refused = runCatching { guard.checkSystemOnly() }.exceptionOrNull()
+        assertTrue("Android says severe: $refused", refused is DeviceTooHotException && refused.message!!.contains("Android reports"))
+        assertTrue("the default limit leaves room for a phone that is charging on a warm day", HeatPolicy.DEFAULT_LIMIT_C >= 45)
+    }
 }

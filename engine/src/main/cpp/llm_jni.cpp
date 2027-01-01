@@ -17,6 +17,9 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#if defined(__linux__)
+#include <sched.h>
+#endif
 #include <string>
 #include <vector>
 
@@ -30,6 +33,7 @@ struct LlmHandle {
     int                       n_batch   = 512;
     bool                      embedding = false;
     std::atomic<bool>         abort{false};
+    std::atomic<uint64_t>     cpu_mask{0};        // the processor cores inference is kept on (bit n = core n); 0 = wherever the system puts it
     std::mutex                mutex;              // one inference at a time per handle
     std::vector<llama_token>  cached;             // tokens currently in the KV cache (prefix reuse between calls)
 
@@ -57,6 +61,28 @@ double now_ms() {
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
+// Keeps the calling thread, and the worker threads ggml starts for one computation (they inherit it), on the
+// given cores for as long as it lives. A phone has a few fast cores and several slow ones; work that is spread
+// over both waits for the slow ones: on a Dimensity 7350 the model wrote 2.6 tokens a second on four threads
+// and 4.5 on its two fast cores alone.
+struct CoreScope {
+#if defined(__linux__)
+    cpu_set_t before;
+    bool      changed = false;
+    explicit CoreScope(uint64_t mask) {
+        if (mask == 0 || sched_getaffinity(0, sizeof(before), &before) != 0) return;
+        cpu_set_t want;
+        CPU_ZERO(&want);
+        for (int i = 0; i < 64; i++) if (mask & (1ULL << i)) CPU_SET(i, &want);
+        // Refused when the system does not allow this app those cores (an app in the background): then nothing changes.
+        changed = sched_setaffinity(0, sizeof(want), &want) == 0;
+    }
+    ~CoreScope() { if (changed) sched_setaffinity(0, sizeof(before), &before); }
+#else
+    explicit CoreScope(uint64_t) {}
+#endif
+};
+
 bool abort_cb(void * data) {
     return static_cast<LlmHandle *>(data)->abort.load(std::memory_order_relaxed);
 }
@@ -74,9 +100,11 @@ void free_handle(LlmHandle * h) {
 bool decode_tokens(LlmHandle * h, const std::vector<llama_token> & tokens, size_t from, size_t & done) {
     done = from;
     common_batch batch(h->ctx);
-    for (size_t i = from; i < tokens.size(); i += (size_t) h->n_batch) {
+    // Read in small pieces: a request that is given up loses only the piece in hand, and what was read before it is kept.
+    const size_t piece = std::min((size_t) h->n_batch, (size_t) 48);
+    for (size_t i = from; i < tokens.size(); i += piece) {
         if (h->abort.load()) return false;
-        const size_t n = std::min((size_t) h->n_batch, tokens.size() - i);
+        const size_t n = std::min(piece, tokens.size() - i);
         batch.clear();
         for (size_t j = 0; j < n; j++) {
             const size_t pos = i + j;
@@ -214,6 +242,54 @@ Java_com_deepranjan_ai_engine_LlamaNative_nativeSetThreads(JNIEnv *, jclass, jlo
     llama_set_n_threads(h->ctx, n_threads, n_threads);
 }
 
+// Writes what the model has read so far (the tokens, and its memory of them) to a file. A phone reads the fixed
+// instructions of a prompt in a quarter of a minute; put back from this file they are there at once.
+JNIEXPORT jboolean JNICALL
+Java_com_deepranjan_ai_engine_LlamaNative_nativeSaveState(JNIEnv * env, jclass, jlong handle, jbyteArray jpath) {
+    auto * h = reinterpret_cast<LlmHandle *>(handle);
+    if (h == nullptr || h->embedding) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(h->mutex);
+    if (h->cached.empty()) return JNI_FALSE;
+    const std::string path = bytes_to_string(env, jpath);
+    try {
+        return llama_state_save_file(h->ctx, path.c_str(), h->cached.data(), h->cached.size()) ? JNI_TRUE : JNI_FALSE;
+    } catch (...) {
+        return JNI_FALSE;
+    }
+}
+
+// Puts back what nativeSaveState wrote. When the file cannot be used the model is left with nothing read.
+JNIEXPORT jboolean JNICALL
+Java_com_deepranjan_ai_engine_LlamaNative_nativeLoadState(JNIEnv * env, jclass, jlong handle, jbyteArray jpath) {
+    auto * h = reinterpret_cast<LlmHandle *>(handle);
+    if (h == nullptr || h->embedding) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(h->mutex);
+    const std::string path = bytes_to_string(env, jpath);
+    std::vector<llama_token> tokens((size_t) h->n_ctx);
+    size_t n = 0;
+    bool ok = false;
+    try {
+        ok = llama_state_load_file(h->ctx, path.c_str(), tokens.data(), tokens.size(), &n);
+    } catch (...) {
+        ok = false;
+    }
+    if (!ok) {
+        llama_memory_clear(llama_get_memory(h->ctx), true);
+        h->cached.clear();
+        return JNI_FALSE;
+    }
+    tokens.resize(n);
+    h->cached = std::move(tokens);
+    return JNI_TRUE;
+}
+
+// The cores inference is kept on from the next request (bit n = core n; 0 = no preference).
+JNIEXPORT void JNICALL
+Java_com_deepranjan_ai_engine_LlamaNative_nativeSetCores(JNIEnv *, jclass, jlong handle, jlong mask) {
+    auto * h = reinterpret_cast<LlmHandle *>(handle);
+    if (h != nullptr) h->cpu_mask.store((uint64_t) mask);
+}
+
 JNIEXPORT void JNICALL
 Java_com_deepranjan_ai_engine_LlamaNative_nativeAbort(JNIEnv *, jclass, jlong handle) {
     auto * h = reinterpret_cast<LlmHandle *>(handle);
@@ -242,6 +318,7 @@ Java_com_deepranjan_ai_engine_LlamaNative_nativeGenerate(
         return nullptr;
     }
     std::lock_guard<std::mutex> lock(h->mutex);
+    CoreScope cores(h->cpu_mask.load());
     h->abort.store(false);
     h->last_prompt_tokens = h->last_reused_tokens = h->last_gen_tokens = 0;
     h->last_prompt_ms = h->last_gen_ms = 0;

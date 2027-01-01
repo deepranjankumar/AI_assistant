@@ -3,14 +3,17 @@
 Models were chosen by running them on this project's own tasks, not by reputation or size. The
 scripts and raw results are in `tools/model-eval/` and `tools/speech-eval/`.
 
-All measurements were taken on the development machine (x86-64 Linux). **Speeds rank the models
-against each other; they are not the speeds on the phone**, which were not measured.
+Most measurements were taken on the development machine (x86-64 Linux): **their speeds rank the
+models against each other and are not the speeds on the phone**. What was measured on the phone
+itself, a Nothing Phone (2a) Plus, is in "On the phone itself" below and decides which runtime runs
+the language model.
 
 ## Summary
 
 | Role | Chosen | File | Licence |
 |---|---|---|---|
-| Language model | **Gemma 4 E2B, Q4_K_M** | 3.1 GB | Apache-2.0 |
+| Language model, on the graphics chip | **Gemma 4 E2B for LiteRT-LM** (used when installed) | 2.5 GB | Apache-2.0 |
+| Language model, on the processor | **Gemma 4 E2B, Q4_K_M** | 3.1 GB | Apache-2.0 |
 | Language model, small alternative | Qwen 3.5 2B, Q4_K_M | 1.3 GB | Apache-2.0 |
 | Embeddings | **EmbeddingGemma 2, Q8** | 310 MB | Apache-2.0 |
 | Speech, Hindi/Hinglish | **Whisper small, Hindi-tuned (vasista22), Q5** | 190 MB | Apache-2.0 |
@@ -20,6 +23,36 @@ against each other; they are not the speeds on the phone**, which were not measu
 | Speaker separation (optional) | pyannote segmentation 3.0 + 3D-Speaker CAM++ | 35 MB | MIT, Apache-2.0 |
 
 Any other GGUF or whisper.cpp file can be imported in Settings > AI models > Import from file.
+
+## On the phone itself (31 December 2026)
+
+Nothing Phone (2a) Plus: Dimensity 7350 Pro (two fast cores, six slow ones, Mali-G615), 8 GB, about
+3 GB free. The same questions and the app's own instructions each time; details in TESTING.md.
+
+| | Gemma 4 E2B, LiteRT-LM 0.21.0, graphics chip | Gemma 4 E2B Q4_K_M, llama.cpp, two fast cores |
+|---|---|---|
+| File | 2.5 GB (weights of 2, 4 and 8 bits) | 3.1 GB |
+| Reads | about 180 tokens a second of new text; 1,651 tokens of instructions in about 4 s | 18 a second |
+| Writes | 11 to 12 tokens a second | 4.5 (four threads: 2.6; eight: 0.35) |
+| An answer begins | 0.5 to 0.7 s after the request | several seconds |
+| Forty questions on any subject | 38 right at temperature 0.3, 34 at 0.1 | 40 right (same file, on the laptop) |
+| The right action for requests it had never seen | 23 of 25 and 26 of 30 | 28 of 30 (laptop) |
+| A reply held to a form | No: constrained decoding is too slow in this version, replies are read loosely | Yes |
+| The two fast cores | Free for hearing and the voice | Busy |
+| On the processor alone (two threads) | reads 54, writes 7 to 8 | |
+
+**Chosen: the LiteRT-LM file when it is installed**, because a spoken assistant is judged by how
+soon it answers, and it begins at once and writes two and a half times as fast. It costs two wrong
+facts in forty. The GGUF file is kept: it is what runs when the graphics chip cannot, what the
+laptop tests run, and the more careful of the two.
+
+Not compared on the phone: Gemma 3n E2B, Gemma 3 1B and Qwen 3.5 2B scored 37, 20 and 16 of 40 on
+the same questions on the laptop and were not taken further. The other files of the LiteRT-LM
+repository (for particular chips) were not tried. Meeting reports and the evening review, which
+need long structured replies, were measured with the GGUF file only.
+
+Lowering the temperature made the LiteRT-LM file worse, not better: its most likely word is wrong
+for some facts ("Sydney" for the capital of Australia), and a little spread lets the right one in.
 
 ## Language model
 
@@ -55,7 +88,10 @@ fallback, accepted only when the sentence mentions a date or time at all.
 
 Gemma 4 E4B (5.0 GB) was not tested: it does not fit comfortably beside Android on 8 GB.
 
-### Memory and speed on the phone: not measured
+### Memory and speed on the phone
+
+Measured since; see "On the phone itself" above. What follows was written before and explains the
+file's size.
 
 Gemma 4 E2B's file is 3.1 GB because it carries large per-layer embedding tables that are read
 sparsely; its working memory is much smaller than the file (the key-value cache at 4096 context is
@@ -64,8 +100,8 @@ those pages can be dropped and re-read under pressure. On the development machin
 reached 4.3-4.5 GB resident, but about 1.3 GB of that was a re-packed copy of the weights made for
 that machine's AMX instructions, which does not apply to the phone.
 
-What this means on an 8 GB phone is not known until it is run there. If it is too slow or the app
-is killed for memory:
+On the 8 GB phone it runs with about 3 GB free before loading and 1.3 to 1.8 GB free while working.
+If it is too slow or the app is killed for memory:
 
 1. Settings > AI > Memory use > **Memory saver**.
 2. Settings > AI > Context size > **2048**.
@@ -167,9 +203,9 @@ Greedy decoding with temperature fallback switched off. With fallback on, a wind
 poorly is re-decoded with random sampling, which for Hindi produced fluent nonsense ("उछक handheld
 Tight"). A plain best-effort transcript is safer than an invented one.
 
-## Wake words ("Hey Deep")
+## Wake words ("Hey Jeno")
 
-Two approaches were measured on the laptop with the three offline Hindi voices saying "हे दीप"
+Two approaches were measured on the laptop with the three offline Hindi voices saying "हे जेनो"
 alone and followed by requests, at three speaking rates, against real Hindi read speech (FLEURS)
 as "other speech". Synthetic voices are clean and consistent, so these numbers compare approaches;
 they do not predict a real voice in a real room.

@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.deepranjan.ai.core.speech.EnglishInHindi
 import com.deepranjan.ai.ai.ModelCatalog
 import com.deepranjan.ai.ai.ModelKind
 import com.deepranjan.ai.ai.ModelManager
@@ -94,14 +95,21 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
             val s = settings.get()
             val sys = systemEngine()?.let { offlineHindiVoice(it) } != null
             val b = bundledVoiceId(s.ttsVoiceId)
-            if (route(s.ttsEngine, sys, b != null) == Route.BUNDLED) withContext(Dispatchers.Default) { bundledEngine(b!!) }
+            if (route(s.ttsEngine, sys, b != null) == Route.BUNDLED) withContext(Dispatchers.Default) { bundledEngine(b!!); EnglishInHindi.prepare() }
         }
     }
 
     /** Speaks [textHi] and returns when it has finished. @return false if no offline Hindi voice exists. */
+    /** Which voice said the last answer and how long after it was asked the first sound came, for the app's record. */
+    @Volatile var how: String = ""
+        private set
+    @Volatile private var askedAt = 0L
+    private fun began(voice: String) { if (how.isEmpty()) how = "$voice voice, first sound after ${android.os.SystemClock.elapsedRealtime() - askedAt} ms" }
+
     suspend fun speak(textHi: String): Boolean = lock.withLock {
         if (textHi.isBlank()) return true
         stopFlag = false
+        how = ""; askedAt = android.os.SystemClock.elapsedRealtime()
         val s = settings.get()
         val tts = systemEngine()
         val voice = tts?.let { offlineHindiVoice(it) }
@@ -122,7 +130,7 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
         val done = CompletableDeferred<Boolean>()
         val id = UUID.randomUUID().toString()
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
+            override fun onStart(utteranceId: String?) { began("the phone's") }
             override fun onDone(utteranceId: String?) { if (utteranceId == id) done.complete(true) }
             @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { if (utteranceId == id) done.complete(false) }
             override fun onError(utteranceId: String?, errorCode: Int) { if (utteranceId == id) done.complete(false) }
@@ -151,16 +159,37 @@ class HindiSpeaker(private val context: Context, private val models: ModelManage
             .build()
         track = at
         try {
+            var written = 0L
             at.play()
             // Sentence by sentence, so speech starts quickly instead of after the whole text is synthesised.
-            for (sentence in text.split(Regex("(?<=[।.!?])\\s+")).filter { it.isNotBlank() }) {
+            // This voice says English words written in Latin letters badly and the same words in Devanagari well,
+            // so they are rewritten for it; what is on the screen stays as it is.
+            // Split at commas too: the first sound comes when the first piece is made, and a whole sentence took 1.2 s on the phone.
+            for (sentence in EnglishInHindi.forVoice(text).split(Regex("(?<=[।.!?,])\\s+")).filter { it.isNotBlank() }) {
                 if (stopFlag) break
                 val audio = engine.generate(sentence, 0, 1.0f)
                 if (audio.samples.isEmpty()) continue
-                at.write(audio.samples, 0, audio.samples.size, AudioTrack.WRITE_BLOCKING)
+                began("the bundled")
+                written += at.write(audio.samples, 0, audio.samples.size, AudioTrack.WRITE_BLOCKING).coerceAtLeast(0)
             }
-            // Let the tail of the buffer play out.
-            if (!stopFlag) { at.stop(); kotlinx.coroutines.delay(250) }
+            // Up to a second of speech is still waiting in the buffer when the last sentence has been handed over: it
+            // is played to its end before the track is closed, or the end of the answer is cut off. The track is
+            // stopped only afterwards. A stopped track reports its position as zero, so waiting on a stopped one
+            // lasted the full limit: six silent seconds after every answer.
+            if (!stopFlag) {
+                var waited = 0
+                var head = at.playbackHeadPosition.toLong()
+                var stuck = 0
+                val limit = ((written - head).coerceAtLeast(0) * 1000 / sr).toInt() + 600
+                while (!stopFlag && head < written && waited < limit && stuck < 500) {
+                    kotlinx.coroutines.delay(20); waited += 20
+                    val now = at.playbackHeadPosition.toLong()
+                    if (now == head) stuck += 20 else { stuck = 0; head = now }
+                }
+                kotlinx.coroutines.delay(60)
+                runCatching { at.stop() }
+                how += ", ${written * 1000 / sr} ms of speech, waited $waited ms for it to play out"
+            }
             true
         } catch (e: Exception) {
             false

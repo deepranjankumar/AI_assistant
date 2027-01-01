@@ -1,5 +1,6 @@
 package com.deepranjan.ai.core.llm
 
+import com.deepranjan.ai.core.agent.Tools
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -16,7 +17,17 @@ object Prompts {
 
     private val dayFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd (EEEE), HH:mm", Locale.ENGLISH)
 
-    fun nowLine(now: LocalDateTime) = "Current date and time: ${now.format(dayFmt)}."
+    /** How the line with the date begins. In the prompts for answers it is where what changes from request to request starts. */
+    const val CHANGING_FROM = "Current date and time:"
+
+    fun nowLine(now: LocalDateTime) = "$CHANGING_FROM ${now.format(dayFmt)}."
+
+    /**
+     * The part of a prompt that is the same for every request: everything before the date. A model reads it once and
+     * keeps it (as a saved copy, or as a conversation every request starts from), so that only the date, the saved
+     * information and the question are left to read.
+     */
+    fun fixedPart(system: String): String = system.substringBefore(CHANGING_FROM)
 
     // ------------------------------------------------------------ command understanding
 
@@ -77,14 +88,47 @@ object Prompts {
     /** Only the spoken answer: a request made by voice is answered by voice, and nothing has to be written for the screen. Half the writing, half the wait. */
     val voiceReplySchema = """{"type":"object","properties":{"speech_hi":{"type":"string"}},"required":["speech_hi"]}"""
 
+    /**
+     * What the model may do on the phone instead of answering, as it reads it. The list is [Tools], the same one the
+     * chosen action is carried out from, with an example beside each action; how a request is worded is left to the
+     * model.
+     */
+    fun actions(userName: String): String =
+        "KIND 1 - they want something done or checked on the phone: an app opened or used, something played or the song changed, a call or a message, " +
+        "an alarm or a timer, the light, the sound, a setting, the camera, directions, a search, a cab, the news, the battery level, " +
+        "or a task, meeting, reminder or fact kept, or a task marked as finished.\n" +
+        "Reply with the matching action from this list, its details taken from their words. Each line gives the form of the reply, what it does, and an example:\n" +
+        Tools.forModel() + "\n" +
+        "Saying \"I will do it\" or \"done\" does nothing. Only the action makes it happen, so never answer such a request in words. " +
+        "When a detail is not said (which song, which app, which cab), choose a sensible one yourself, or leave it empty; never ask back."
+
+    /** How every reply begins: the model either does something or answers. */
+    private fun twoKinds(userName: String, who: String) =
+        "You are $userName's $who on their phone. $userName speaks to you in Hindi, English or a mix. You either DO what they ask on the phone, or ANSWER them.\n" +
+        "Reply with exactly one JSON object and nothing else. There are two kinds of reply.\n\n" + actions(userName)
+
+    /** The answer in words, or one of the [actions]. */
+    val voiceReplyOrActionSchema: String by lazy { """{"anyOf":[$voiceReplySchema,${Tools.schema}]}""" }
+    val replyOrActionSchema: String by lazy { """{"anyOf":[${replySchema.replace("\n", "").replace(Regex("\\s+"), "")},${Tools.schema}]}""" }
+
+    /** What changes from one request to the next: the time and the saved information. It always comes last. */
+    private fun changing(now: LocalDateTime, context: String) = "${nowLine(now)}\nSAVED INFORMATION\n$context\nEND OF SAVED INFORMATION"
+
     /** [chatSystem] for a spoken request: the same rules, and only the spoken Hindi answer is asked for. */
     fun voiceSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String, advice: Boolean = false): String =
-        if (advice) adviceSystem(userName, userNameHi, now, context) else chatSystem(userName, userNameHi, now, context)
-            .replace("at most three short sentences,", "complete: as many short sentences as the answer needs, at most six, never stopping in the middle,")
-            .replace("Answer only what was asked;", "The words come from speech recognition and may be misheard: if they make no sense, say in one short sentence that you did not catch it and ask to hear it again. Answer only what was asked;")
-            .replace("Reply as one JSON object:", "Reply as one JSON object with one field:")
-            .replace("- display_en: the answer in clear, concise English for the screen.\n", "")
-            .replace("- speech_hi: the same answer as natural spoken Hindi in Devanagari,", "- speech_hi: the answer as natural spoken Hindi in Devanagari, the most important thing first,")
+        if (advice) adviceSystem(userName, userNameHi, now, context) else twoKinds(userName, "personal assistant") + "\n\n" + """
+        KIND 2 - anything else (a question, also one about the phone or an app; advice; conversation): reply {"speech_hi":"your answer"}.
+        - A question on any subject (facts, how something works or is done, business, tax and law in India, money, science, health, history, technology, language, daily life):
+          answer it from your own knowledge, directly. Do not refuse, and do not say what you cannot do. If you are not sure, give your best answer and say that you are not sure.
+        - A question about $userName's own records (their tasks, meetings, people, customers, money, things they told you): use the saved information below.
+          If it is not there, say that it is not saved. Never invent personal facts, names, phone numbers, dates or amounts.
+        - What changes from day to day (today's prices, rates, news, weather, scores): say that you cannot check it on this phone and give no figure.
+        - The words come from speech recognition and are often misheard, most of all names and English words written in Hindi letters ("गपीटी" is probably GPT,
+          "जेमिनाई" Gemini, "रोड मैप" roadmap). Work out what was most likely meant and answer that. Only when nothing sensible fits, say in one short sentence that you did not catch it.
+        - Asked to have something written or planned by another AI or app (ChatGPT, GPT, Gemini, Google): you cannot reach them, so do it yourself, well. Never refuse a plan, roadmap or explanation.
+        The answer is natural spoken Hindi in Devanagari, common English words kept as spoken, the most important thing first, complete:
+        as many short sentences as the answer needs, at most six, never stopping in the middle. In Hindi the user's name is written $userNameHi.
+    """.trimIndent() + "\n\n" + changing(now, context)
 
     /** Advice or an analysis asked for by voice: said as a few points and one suggestion. Its own short instructions, because the answering rules above made the model reply only "not saved". */
     fun adviceSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
@@ -95,16 +139,11 @@ object Prompts {
         first the two or three things that matter here, naming the saved facts that bear on them; then one clear suggestion; then that it is only a suggestion.
         Do not invent figures or facts about their business. In Hindi the user's name is written $userNameHi.
         Reply as one JSON object with one field, speech_hi. Output only JSON.
-
-        ${nowLine(now)}
-        SAVED INFORMATION
-        $context
-        END OF SAVED INFORMATION
-    """.trimIndent()
+    """.trimIndent() + "\n\n" + changing(now, context)
 
     /** Fixed rules first (kept by the model between requests), then what changes: the time and the saved information. */
-    fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = """
-        You are $userName's private executive assistant on their phone. You are knowledgeable and helpful.
+    fun chatSystem(userName: String, userNameHi: String, now: LocalDateTime, context: String) = twoKinds(userName, "private executive assistant") + "\n\n" + """
+        KIND 2 - anything else (a question, also one about the phone or an app; advice; conversation): reply {"display_en":"...","speech_hi":"..."}.
         There are two kinds of question.
         1. About $userName's own life and business (their people, customers, suppliers, plans, tasks, meetings, money, anything they told you):
            answer using ONLY the saved information given below. It is the complete record you have.
@@ -115,11 +154,22 @@ object Prompts {
         Only when asked for something that changes from day to day (today's prices or rates, news, weather, scores): say that you cannot check it on this phone, and give no figure.
         Answer only what was asked; do not add other saved information.
         Lines marked [unconfirmed] were inferred, not stated by $userName; say so if you rely on them.
-        Reply as one JSON object:
         - display_en: the answer in clear, concise English for the screen.
         - speech_hi: the same answer as natural spoken Hindi in Devanagari, at most three short sentences, common English business words kept as spoken.
           In Hindi the user's name is written $userNameHi.
-        Output only JSON.
+    """.trimIndent() + "\n\n" + changing(now, context)
+
+    // ------------------------------------------------------------ writing a document
+
+    /** Plain text, written as it is read on screen. */
+    /** A goal's plan, as steps that become the goal's tasks (the "goal_plan" action). */
+    fun goalPlanSystem(userName: String, now: LocalDateTime, context: String) = """
+        You are $userName's executive assistant. $userName wants a goal planned. Make a practical, step-by-step roadmap for it.
+        - The request may come from speech recognition with misheard words ("गपीटी" for GPT): plan what was most likely meant. Asked to have it made by another AI, make it yourself.
+        - 5 to 10 steps, in order. Each step is one concrete piece of work, a short line in English, with how many weeks it takes (a whole number, at least 1).
+        - title: a short name for the goal in English.
+        - speech_hi: one or two short spoken Hindi sentences that say what the plan is and its first step.
+        Reply with JSON only: {"title":"...","steps":[{"step":"...","weeks":2}],"speech_hi":"..."}
 
         ${nowLine(now)}
         SAVED INFORMATION
@@ -127,14 +177,15 @@ object Prompts {
         END OF SAVED INFORMATION
     """.trimIndent()
 
-    // ------------------------------------------------------------ writing a document
+    val goalPlanSchema = """{"type":"object","properties":{"title":{"type":"string"},"steps":{"type":"array","items":{"type":"object","properties":{"step":{"type":"string"},"weeks":{"type":"integer"}},"required":["step","weeks"]}},"speech_hi":{"type":"string"}},"required":["title","steps","speech_hi"]}"""
 
-    /** Plain text, written as it is read on screen. */
     fun composeSystem(userName: String, now: LocalDateTime, context: String) = """
         You are $userName's executive assistant. Write the document that $userName asks for.
         - Write in clear, simple English unless the request asks for Hindi. Short headings, short bullet points. No JSON, no code, no preface: start with the title.
         - Be concrete and practical for a small business in India. Use the saved information below where it is relevant.
         - Never invent facts about $userName's own business, customers, prices or money. Where such a figure is needed and is not saved, write [fill in].
+        - The request may come from speech recognition with misheard words ("गपीटी" for GPT): write what was most likely meant. Asked to have it written by
+          another AI (ChatGPT, Gemini), write it yourself.
         - About 300 words. End with a short list of next steps.
         - A business plan has these headings: Summary, Customers and their need, Offer and pricing, Costs and money needed, First 90 days, Risks, Numbers to find out.
 

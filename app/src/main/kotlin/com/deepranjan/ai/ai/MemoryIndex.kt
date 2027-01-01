@@ -28,6 +28,14 @@ class MemoryIndex(private val repo: Repository, private val ai: AiRuntime, priva
         return n
     }
 
+    /** Remembered facts that share words with [query]. No model is used: this costs nothing and is asked for every spoken question. */
+    suspend fun searchByWords(query: String, k: Int = 4): List<Hit<MemoryItem>> {
+        if (query.isBlank()) return emptyList()
+        val all = repo.allMemories()
+        if (all.isEmpty()) return emptyList()
+        return HybridRetriever.search(query, null, all.map { Indexed(it.item, it.item.text, null) }, k, minScore = 0.34)
+    }
+
     suspend fun search(query: String, k: Int = 6): List<Hit<MemoryItem>> {
         if (query.isBlank()) return emptyList()
         val model = ai.activeEmbedId(settings.get())

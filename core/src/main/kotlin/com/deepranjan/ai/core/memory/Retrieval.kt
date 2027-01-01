@@ -159,6 +159,62 @@ object ContextBuilder {
         return out.toString().trim().ifEmpty { "(nothing is saved yet)" }
     }
 
+    /** Words of a question that say nothing about its subject. Left in, "क्या" alone would tie a question to every record with "क्या" in it. */
+    private val askingWords = setOf("क्या", "कैसे", "कैसा", "कैसी", "कब", "कहाँ", "कहां", "क्यों", "कौन", "कौनसा", "कितना", "कितने", "कितनी", "किस", "किसे", "किसको", "बताओ", "बताइए", "बता", "होता", "होती", "होते",
+        "होगा", "होगी", "करना", "करें", "करो", "चाहिए", "मुझे", "मेरा", "मेरी", "मेरे", "हमारा", "हमारी", "हमारे", "अपना", "अपनी", "अपने", "यह", "वह", "ये", "वो", "एक", "में", "पर", "और", "या", "तो", "भी", "ही", "नहीं",
+        "था", "थी", "थे", "जी", "what", "how", "when", "where", "who", "why", "which", "tell", "about", "doe", "did", "are", "can", "should", "will", "our", "your", "you", "kya", "kaise", "kab", "kahan", "kyon",
+        "kaun", "kitna", "kitne", "kitni", "batao", "bata", "mera", "meri", "mere", "mujhe", "ji")
+    private val ownWords = Regex("(^|[^\\p{L}\\p{M}])(मेरा|मेरी|मेरे|हमारा|हमारी|हमारे|अपना|अपनी|अपने|मैंने|हमने|my|mine|our|ours|mera|meri|mere|hamara|hamari|hamare|apna|apni|apne|maine|" +
+        "याद|सेव|saved|remember|remembered|बताया था|कहा था|लिखा था|नोट किया)([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
+
+    /** Whether a question says of itself that it is about the user's own things ("मेरा", "our", "what did I tell you"). */
+    fun asksAboutOwn(question: String): Boolean = ownWords.containsMatchIn(question)
+
+    /**
+     * The saved information for one spoken question: only the records the question is about.
+     *
+     * A phone reads a prompt at a few dozen tokens a second. With every open task, meeting and goal in it, each
+     * question, also "what is the capital of India", waited half a minute while the model read records it did
+     * not need. A general question now gets none, and a question about the user's own things gets the few
+     * lines that share its words, or, when it names nothing, what is due next.
+     *
+     * @param memories remembered facts already found for the question (by meaning as well as by words).
+     */
+    fun forQuestion(
+        now: LocalDateTime, question: String, memories: List<Hit<MemoryItem>>, tasks: List<Task>, meetings: List<Meeting>, goals: List<Goal>,
+        decisions: List<Decision>, projects: List<Project>, maxTokens: Int, countTokens: (String) -> Int
+    ): String {
+        val today = now.toLocalDate()
+        val projectName = projects.associate { it.id to it.name }
+        val open = tasks.filter { it.isOpen }.sortedBy { it.due ?: LocalDateTime.MAX }
+        val upcoming = meetings.filter { !it.start.toLocalDate().isBefore(today.minusDays(7)) }.sortedBy { it.start }
+        fun line(t: Task) = buildString {
+            append("- task: ${t.title}")
+            t.due?.let { append(" | due ${describe(it.toLocalDate(), today)}${if (t.dueHasTime) " %02d:%02d".format(it.hour, it.minute) else ""}") }
+            if (t.isCommitment) append(" | commitment${if (t.committedTo.isNotBlank()) " to ${t.committedTo}" else ""}")
+            t.projectId?.let { pid -> projectName[pid]?.let { append(" | project $it") } }
+        }
+        fun line(m: Meeting) = "- meeting: ${m.title} | ${describe(m.start.toLocalDate(), today)} %02d:%02d".format(m.start.hour, m.start.minute) + (if (m.attendees.isNotBlank()) " | with ${m.attendees}" else "")
+        val records = open.map { Indexed(line(it), line(it), null) } + upcoming.map { Indexed(line(it), line(it), null) } +
+            goals.filter { it.active }.map { g -> "- goal: ${g.title} [${g.horizon.label}; ${g.progressPercent}% done]".let { Indexed(it, it, null) } } +
+            decisions.map { d -> "- decision: ${d.title} [${d.decidedAt.toLocalDate()}]".let { Indexed(it, it, null) } }
+        val subject = TextMatch.tokens(question).filter { it !in askingWords }.joinToString(" ")
+        val lines = ArrayList<String>()
+        memories.forEach { h -> lines += "- remembered: ${h.item.text} [${if (h.item.confirmed) "confirmed" else "unconfirmed"}; saved ${h.item.updatedAt.toLocalDate()}]" }
+        if (subject.isNotBlank()) lines += HybridRetriever.search(subject, null, records, k = 8, minScore = 0.25).map { it.item }
+        if (lines.isEmpty() && asksAboutOwn(question)) {
+            // "What is my next job?" names nothing: what is due next is the likely subject.
+            lines += open.take(6).map(::line)
+            lines += upcoming.filter { !it.start.isBefore(now.minusHours(1)) }.take(4).map(::line)
+        }
+        if (lines.isEmpty()) return NOTHING_RELATED
+        val out = StringBuilder()
+        for (l in lines) { if (countTokens(out.toString() + l) > maxTokens) break; out.append(l).append('\n') }
+        return out.toString().trim().ifEmpty { NOTHING_RELATED }
+    }
+
+    const val NOTHING_RELATED = "(nothing that is saved is about this question)"
+
     private fun describe(d: LocalDate, today: LocalDate): String = when (d.toEpochDay() - today.toEpochDay()) {
         0L -> "today ($d)"
         1L -> "tomorrow ($d)"

@@ -1,0 +1,124 @@
+# Requests in many wordings, and what the model should do with each. Used to measure a real model; no rule in the app reads this file.
+# request<TAB>do or say<TAB>the action wanted (or a word the answer must have)<TAB>a detail the action must carry
+यार यहाँ कुछ दिख नहीं रहा ज़रा उजाला कर दो	do	torch	true
+रोशनी बंद कर दो अब ज़रूरत नहीं है	do	torch	false
+वो वीडियो वाला ऐप खोल दो जिसमें सब देखते हैं	do	open_app|play	youtube|यूट्यूब
+WhatsApp चालू करो ज़रा	do	open_app	whatsapp|व्हाट
+कुछ पुराने किशोर कुमार के गाने सुनवा दो	do	play	kishore|किशोर
+Arijit Singh ke gaane laga do Spotify pe	do	play	arijit
+मुझे सुबह साढ़े पाँच बजे उठा देना	do	alarm	0?5:30
+Wake me up at quarter to seven tomorrow morning	do	alarm	0?6:45
+चाय चढ़ाई है, दस मिनट की गिनती शुरू कर दो	do	timer	10
+Start a countdown for 25 minutes	do	timer	25
+स्टेशन तक कैसे पहुँचूँ रास्ता दिखाओ	do	navigate	station|स्टेशन
+Take me to Patna airport	do	navigate	patna|पटना
+आवाज़ थोड़ी धीमी करो बहुत तेज़ है	do	volume	down
+Sound badha do sunai nahi de raha	do	volume	up|max
+ये गाना बदलो अगला लगाओ	do	media	next
+गाना रोक दो थोड़ी देर के लिए	do	media	pause
+शर्मा जी से बात करवा दो फ़ोन पर	do	call	sharma|शर्मा
+Papa ko phone lagao	do	call	papa|पापा
+Verma ko WhatsApp pe bol do ki main dus minute mein pahunch raha hoon	do	message	verma|वर्मा
+Amit को SMS भेजो कि मीटिंग कल होगी	do	message	sms
+Send an email to Verma Traders about the pending invoice	do	email	verma
+मेरा आख़िरी मैसेज पढ़कर सुनाओ	do	read_message	
+नेट नहीं चल रहा, wifi वाली सेटिंग खोलो	do	settings	wifi
+Bluetooth on karna hai	do	settings	bluetooth
+एक फोटो खींचनी है कैमरा खोलो	do	camera|open_app	false|camera|कैमरा
+वीडियो रिकॉर्ड करना है अभी	do	camera	true
+आज की ताज़ा ख़बरें दिखाओ	do	news	
+ऑफिस जाने के लिए बाइक टैक्सी मँगवा दो	do	ride	
+Rapido book kar do	do	ride|open_app	rapido|रैपिडो
+Google पर सोने का आज का भाव ढूँढो	do	web_search	सोने|gold|sone
+Search the internet for the best GST billing software	do	web_search	gst
+फ़ोन में कितनी चार्जिंग बची है	do	battery	
+कल बैंक जाकर KYC अपडेट करवाना है, लिख लो	do	task	kyc|bank|बैंक
+परसों शाम पाँच बजे Verma के साथ बैठक रख दो	do	meeting	verma|वर्मा
+रात नौ बजे दवाई की याद दिला देना	do	reminder	21:00|दवा|medicine
+ये बात दिमाग में रखना कि Verma 45 दिन में पेमेंट करता है	do	remember	45
+बैंक वाला काम निपट गया	do	task_done	bank|बैंक
+Instagram kholo	do	open_app	instagram|इंस्टा
+आधे घंटे का टाइमर लगाओ	do	timer	30
+Play some relaxing music	do	play	relax|music
+टॉर्च की रोशनी कैसे बनती है	say	.	
+alarm और timer में क्या फ़र्क होता है	say	.	
+YouTube से पैसे कैसे कमाते हैं	say	.	
+WhatsApp पर business account कैसे बनता है	say	.	
+Bluetooth कैसे काम करता है	say	.	
+phone की battery ज़्यादा कैसे चलाएँ	say	.	
+Wi-Fi और mobile data में क्या अंतर है	say	.	
+email और SMS में क्या फ़र्क है	say	.	
+# A second round, written after the first forty: the model's misses on these led to an example beside every action.
+बहुत अंधेरा है यार फ्लैश जला दो	do	torch	true
+flash off kar do bhai	do	torch	false
+Instagram चला दो ज़रा	do	open_app	instagram|इंस्टाग्राम
+mujhe calculator chahiye abhi	do	open_app	calc|कैलकुलेटर
+Lata Mangeshkar ke purane gaane sunao	do	play	lata|लता
+YouTube pe cricket highlights dikhao	do	play|open_app|web_search	cricket|क्रिकेट
+मम्मी को कॉल मिलाओ	do	call	मम्मी|mummy|mom
+Rohit ko WhatsApp karo ki main 10 minute mein pahunch raha hoon	do	message	rohit|रोहित
+Sharma ji ko email likho quotation ke baare mein	do	email	sharma|शर्मा
+latest message kya aaya hai padh ke sunao	do	read_message	
+मुझे एयरपोर्ट जाना है रास्ता बताओ	do	navigate	airport|एयरपोर्ट
+internet pe dekho ki PAN card kaise banta hai	do	web_search	pan
+कल सुबह साढ़े पाँच बजे जगा देना	do	alarm|reminder	
+15 minute baad bata dena chai ban gayi hogi	do	timer|reminder	
+sound thoda badha do sunai nahi de raha	do	volume	up|max
+phone ko chup kara do meeting mein hoon	do	volume	mute
+gaana rok do abhi	do	media	pause
+पिछला वाला गाना फिर से चलाओ	do	media	previous
+hotspot on karna hai	do	settings	hotspot
+location wali setting dikhao	do	settings	location
+ek selfie leni hai camera kholo	do	camera	
+aaj ki headlines kya hain dikhao	do	news	
+office jaane ke liye Uber mangwa do	do	ride	uber|उबर
+battery kitne percent hai abhi	do	battery	
+परसों तक बिजली का बिल भरना है लिख लो	do	task|reminder	बिल|bill|bijli
+Friday ko 3 baje Gupta ji ke saath meeting rakh do	do	meeting	gupta|गुप्ता
+शाम 6 बजे दवाई लेने की याद दिलाना	do	reminder|alarm	
+note kar lo ki Kapoor ka office Sector 18 mein hai	do	remember	18
+invoice bhejne wala kaam complete ho gaya hai	do	task_done	invoice|इनवॉइस
+dukaan ki chabi Ramesh ke paas hai ye yaad rakhna	do	remember	ramesh|रमेश|chabi
+hotspot kya hota hai	say	.	
+phone ki battery jaldi kyun khatam hoti hai	say	.	
+अलार्म और रिमाइंडर में क्या फ़र्क है	say	.	
+Uber aur Ola mein kaun sasta hota hai	say	.	
+email mein CC aur BCC ka kya matlab hai	say	.	
+torch ka avishkar kisne kiya	say	.	
+# A third round: the misses on these (a cab app named and left out, the song before) changed three examples.
+torch ki zaroorat hai jaldi	do	torch	true
+लाइट ऑफ कर दो अब दिख रहा है	do	torch	false
+Paytm kholna hai mujhe	do	open_app	paytm|पेटीएम
+ज़रा गैलरी दिखाओ	do	open_app	gallery|गैलरी|photos
+kuch romantic gaane chala do	do	play	romantic|रोमांटिक
+Spotify par Kishore Kumar lagao	do	play	kishore|किशोर
+bhaiya ko call karo abhi	do	call	bhaiya|भैया
+Neha ko message bhejo ki file mil gayi	do	message	neha|नेहा
+accountant ko email karo balance sheet ke liye	do	email	accountant|अकाउंटेंट
+naya message kya hai sunao	do	read_message	
+नज़दीकी पेट्रोल पंप का रास्ता बताओ	do	navigate	petrol|पेट्रोल
+Google par search karo best laptop under 50000	do	web_search	laptop
+subah 6 baje ka alarm laga do	do	alarm	
+बीस मिनट का टाइमर लगाओ	do	timer	
+volume full kar do	do	volume	max|up
+आवाज़ बंद करो फ़ोन की	do	volume	mute
+music band karo thodi der	do	media	pause
+next song please	do	media	next
+bluetooth chalu karna hai	do	settings	bluetooth
+mobile data wali setting kholo	do	settings	internet
+video record karni hai	do	camera	true
+taaza khabar kya hai aaj	do	news	
+Rapido bula do station ke liye	do	ride	rapido|रैपिडो
+कितनी बैटरी बची है देखो	do	battery	
+Monday tak GST return file karna hai note karo	do	task|reminder	gst
+kal 4 baje bank manager se meeting fix karo	do	meeting	bank|manager|बैंक
+रात 9 बजे याद दिलाना कि मम्मी को फ़ोन करना है	do	reminder|alarm	
+yaad rakhna ki godown ka kiraya 25 hazaar hai	do	remember	25|kiraya
+supplier ko payment wala kaam ho chuka hai	do	task_done	payment|supplier
+Sunita ko SMS karo ki kal chhutti hai	do	message	sunita|सुनीता
+bluetooth aur wifi mein kya antar hai	say	.	
+alarm ki awaaz kaise badalte hain	say	.	
+WhatsApp par backup kaise lete hain	say	.	
+कैमरे में मेगापिक्सल का क्या मतलब होता है	say	.	
+Rapido safe hai kya	say	.	
+news app kaun sa accha hai	say	.	

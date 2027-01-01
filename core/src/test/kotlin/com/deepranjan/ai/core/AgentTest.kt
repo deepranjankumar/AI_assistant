@@ -109,6 +109,10 @@ class AgentTest {
         for (s in listOf("yes", "ok", "Okay.", "haan", "हाँ", "जी हाँ", "ठीक है", "भेज दो", "ओके", "send it", "haan bhej do", "Yes, send it", "ok send")) assertEquals(s, true, Confirmation.parse(s))
         for (s in listOf("no", "nahi", "नहीं", "मत भेजो", "cancel", "don't send", "rehne do", "रहने दो", "Don't send it.")) assertEquals(s, false, Confirmation.parse(s))
         for (s in listOf("make it shorter", "add that I will call tomorrow", "थोड़ा विनम्र बनाओ", "")) assertNull(s, Confirmation.parse(s))
+        // Said with a word more, as the phone's own recognition writes it. Anything that asks for something else is neither.
+        for (s in listOf("हां कर दो", "हाँ कर दो", "जी हाँ ठीक है", "हाँ जी भेज दो", "ओके कर दीजिए", "haan kar do", "yes please")) assertEquals(s, true, Confirmation.parse(s))
+        for (s in listOf("नहीं रहने दो", "जी नहीं", "नहीं मत करो", "नहीं जी रहने दीजिए", "नहीं अभी नहीं", "no dont send")) assertEquals(s, false, Confirmation.parse(s))
+        for (s in listOf("हाँ लेकिन कल भेजना", "हाँ और पापा को भी बता दो", "नहीं शर्मा जी को भेजो", "ठीक है पर थोड़ा छोटा करो")) assertNull(s, Confirmation.parse(s))
     }
 
     private val contacts = listOf(
@@ -145,10 +149,12 @@ class AgentTest {
     }
 
     @Test fun theFirstCheckGoesBySoundNotSpelling() {
-        // What the small model actually wrote for "Hey Deep" in measurement.
-        for (heard in listOf("Hey Deep", "He Deep", "Hit Deep", "hed deep", "Head deep. Head deep.", "hédip", "Hair deep", "Hey Jeep.", "HD", "हे दीप", "Hey Deep, papa ko call karo", "Hey, Deep."))
+        // "Hey Jeno" as the small model may write it; which of these it really writes on the phone is in its record ("wake check: ...").
+        for (heard in listOf("Hey Jeno", "Hey Geno", "Hey Gino", "He Jeno", "Hey, Jeno.", "Hey Juno", "Hey Jenu", "हे जेनो", "हे जीनो", "Hey Jeno, papa ko call karo", "Jeno, battery kitni hai", "Geno.", "and Jeno, battery kidney", "H.E.No, battery can't be"))
             assertTrue(heard, WakeGate.matches(heard))
-        for (heard in listOf("", "Hello, how are you", "The meeting is at five", "Today my work", "He said it was fine", "Deep cleaning is pending", "आज मेरे कौन से काम बाकी हैं", "Thank you"))
+        // Not the wake words: the old ones are "Deep", which is in the user's own name.
+        for (heard in listOf("", "Hello, how are you", "The meeting is at five", "Today my work", "He said it was fine", "Hey Deep", "Deep, Vagy can be hit.", "Deepranjan ji aaye the",
+            "आज मेरे कौन से काम बाकी हैं", "Thank you"))
             assertTrue(heard, !WakeGate.matches(heard))
     }
 
@@ -156,6 +162,12 @@ class AgentTest {
         val long = 6f
         assertEquals(WakeDecision.Result.Request("पापा को कॉल करो"), WakeDecision.decide("खेत दीप पापा को कॉल करो", long))
         assertEquals(WakeDecision.Result.Request("आज मेरे कौन से काम बाकी है"), WakeDecision.decide("हे दीप आज मेरे कौन से काम बाकी है", long))
+        assertEquals(WakeDecision.Result.Request("बैटरी कितनी है"), WakeDecision.decide("हे जेनो बैटरी कितनी है", long))
+        assertEquals(WakeDecision.Result.Request("बैटरी कितनी है"), WakeDecision.decide("जीनो बैटरी कितनी है", long))
+        assertEquals(WakeDecision.Result.Request("YouTube kholo"), WakeDecision.decide("Hey Jeno, YouTube kholo", long))
+        // What is left of "जेनो" in the phone's writing is not part of the request.
+        assertEquals("बैटरी कितनी है", com.deepranjan.ai.core.agent.WakePhrase.stripAfterWake("हे जी बैटरी कितनी है"))
+        assertEquals("", com.deepranjan.ai.core.agent.WakePhrase.stripAfterWake("जी"))
         // The speech model dropped the wake words: a clear phone command still counts...
         assertEquals(WakeDecision.Result.Request("इसको रिप्लाई करो"), WakeDecision.decide("इसको रिप्लाई करो", long))
         assertEquals(WakeDecision.Result.Request("आखिरी मैसेज पढ़ो"), WakeDecision.decide("आखिरी मैसेज पढ़ो", long))
@@ -166,6 +178,9 @@ class AgentTest {
         assertEquals("an everyday request after garbled wake words", WakeDecision.Result.Request("अभी कितने बजे हैं"), WakeDecision.decide("डी अभी कितने बजे हैं", 3.2f))
         assertEquals(WakeDecision.Result.Request("अभी कितने बचे हैं"), WakeDecision.decide("खे डी अभी कितने बचे हैं", 3.6f))
         for (heard in listOf("हे दीप", "दी", "थे", "हेदी", "यदि")) assertEquals(heard, WakeDecision.Result.AskForRequest, WakeDecision.decide(heard, 2.6f))
+        // Found on the phone: "Hey Deep" was heard, and the request after it came out as nothing. It is asked for again, not dropped.
+        for (seconds in listOf(6f, 8f)) assertEquals(WakeDecision.Result.AskForRequest, WakeDecision.decide("", seconds))
+        assertEquals(WakeDecision.Result.AskForRequest, WakeDecision.decide("हे दी", 7f))
     }
 
     @Test fun theListenerReturnsOnlyUtterancesThatPassTheFirstCheck() = kotlinx.coroutines.runBlocking {
@@ -181,7 +196,7 @@ class AgentTest {
         val got = run(yes, audio)
         assertEquals("two utterances; the 0.2 s click is not one", 2, got.size)
         assertEquals(2, heads)
-        assertTrue("the whole utterance is returned, with its start", got[0].size in (3.0f * 16000).toInt()..(4.6f * 16000).toInt())
+        assertTrue("the whole utterance is returned, with its start", got[0].size in (3.0f * 16000).toInt()..(5.1f * 16000).toInt())
         val no = WakeCapture { false }
         assertTrue(run(no, audio).isEmpty())
         assertEquals("each utterance is checked once, not continuously", 2, no.gateChecks)

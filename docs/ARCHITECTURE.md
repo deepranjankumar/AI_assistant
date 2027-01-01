@@ -60,7 +60,7 @@ spoken always matches what was saved.
 ## Phone actions
 
 ```
-"Hey Deep, reply him that I will come at five"
+"Hey Jeno, reply him that I will come at five"
       │  WakePhrase.strip
       ▼
 DeviceCommandParser (core, rules)  ──►  Reply(to = "", instruction = "I will come at five")
@@ -74,9 +74,39 @@ DeviceAgent (app)
 
 `Assistant.respond` gives `DeviceAgent` the first look at every sentence. The agent answers only
 when the sentence is a phone command or the answer to its own open question; everything else
-falls through to the normal flow. What is recognised as a command is decided by rules in
-`core/agent/DeviceActions.kt`, never by the model, so a model can neither invent a call nor be
-talked into one by the text of a message it is summarising.
+falls through to the normal flow.
+
+### Who decides what is done
+
+Understanding a request is the language model's work; the rules are a shortcut.
+
+```
+a request, in any wording
+      │
+      ├─ rules (DeviceCommandParser, QuickCommandParser, FastPath ...)   usual wordings, answered in about 30 ms
+      │
+      └─ no rule fits ──► the model, with core/agent/Tools.kt in its instructions
+                              ├─ {"do":"open_app","name":"YouTube"}   ──► Tools.chosen ──► the same command a rule
+                              │                                            would have produced ──► QuickAgent / DeviceAgent
+                              └─ {"speech_hi":"..."}                  ──► the answer, spoken sentence by sentence
+```
+
+`Tools` describes once everything the phone can do: the name of each action, its details and a
+few words on what it is. That one list is what the model reads (`Tools.forModel`, inside
+`Prompts.actions`), what a model that can be held to a form is held to (`Tools.schema`), and what
+turns the model's reply into a `QuickCommand`, a `DeviceCommand` or something for the user's
+records (`Tools.chosen`). Nothing in it is about how a request is worded. A new ability is added
+by adding one entry there and carrying it out in the agent; no wording has to be listed for it.
+
+A rule may only ever be a faster way to the same command. A request must never depend on one: if
+it fails for a wording, the fix belongs in the model's instructions or in `Tools`, not in another
+pattern. Rules exist because the model on the phone needs about two seconds for what a rule does
+in a thirtieth of a second.
+
+A call the model names is placed at once, like one a rule recognised (the user asked for no
+confirmation); a message or an email it names is opened as a draft. The text of a message that is
+being summarised is read with instructions that offer no actions, so a model cannot be talked into
+one by it.
 
 | Piece | Where | Notes |
 |---|---|---|
@@ -100,11 +130,11 @@ was a question. `VoiceTurn` is plain Kotlin with hearing, answering and speaking
 its rules (no answer is never a yes; at most four rounds) are unit-tested with a scripted
 conversation and shared with the wake-word listener. No service runs between requests.
 
-"Hey Deep", optional (`voice/WakeWordService`, `core/agent/WakeWord.kt`):
+"Hey Jeno", optional (`voice/WakeWordService`, `core/agent/WakeWord.kt`):
 
 1. `WakeCapture` follows the microphone in 20 ms frames and finds utterances by loudness against
    the room's noise level. Silence costs nothing.
-2. The first 2.4 s of each utterance go to **Whisper tiny** with the spelling hint "Hey Deep,";
+2. The first 2.4 s of each utterance go to **Whisper tiny** with the spelling hint "Hey Jeno,";
    `WakeGate.matches` compares what it wrote with the phrase by sound. One check per utterance.
 3. If it matches, the utterance is captured to its end and transcribed by the main speech model.
    `WakeDecision` then decides: wake words only (ask for the request), a request, or a false alarm
@@ -255,7 +285,7 @@ What keeps the wait short, in the order it happens:
 5. If there is nothing to say after 1.8 s, a short "एक मिनट, देख रहा हूँ" shows it was heard.
 6. Tapping the orb interrupts speaking or writing and listens again.
 7. After an answer it listens five more seconds for the next request (`VoiceTurn.followUps`).
-8. While "Hey Deep" is on, the speech model stays loaded.
+8. While "Hey Jeno" is on, the speech model stays loaded.
 
 None of these times were measured on the phone.
 
@@ -269,7 +299,8 @@ than Android 17's newest behaviour changes, which could not be tested without a 
 
 | Decision | Why | Alternative considered |
 |---|---|---|
-| llama.cpp + GGUF via own JNI | Runs the newest small models, grammar-constrained JSON, one codebase for phone and laptop | Ollama (not an Android runtime); MediaPipe/LiteRT (fewer models, no shared desktop test path) |
+| Two runtimes for the language model: LiteRT-LM on the graphics chip when its file is installed, llama.cpp + GGUF via own JNI otherwise | Measured on the phone (1.10.0): LiteRT-LM writes 11 to 12 tokens a second and begins an answer after half a second, llama.cpp on the two fast cores writes 4.5. llama.cpp stays because it runs any GGUF model, can hold a reply to a form, got 40 of 40 facts right against 38, and is the one path that also runs on the laptop for tests | llama.cpp only (too slow to feel like a conversation); LiteRT-LM only (one model format, no laptop test path, replies cannot be held to a form at a usable speed) |
+| A LiteRT-LM conversation answers one request; the next one reads the instructions straight after the answer | The runtime is quick only with the conversation it worked on last. A copy (`clone`) of a kept conversation began its answer after 5 s from the third request on, on the phone; this way it begins after 0.5 to 0.7 s, and the 2.4 s of reading fall where nobody waits | One kept conversation copied for each request (the first design; 5 s); one running conversation for everything (quick, but earlier requests spoiled later answers) |
 | whisper.cpp with a Hindi-tuned small model | Measured 12.7% word error on real Hindi vs 59% for stock small, same size and speed | Stock small (too inaccurate), large-v3-turbo (accurate, about 4x slower) |
 | Phone TTS first, bundled Piper voice as fallback | Phone voice is higher quality where installed; fallback guarantees offline Hindi | Bundled only (larger app, lower quality) |
 | Exact vector search in Kotlin | Enough for a personal store, no extra native dependency | sqlite-vec / FAISS |

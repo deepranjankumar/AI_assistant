@@ -27,22 +27,29 @@ Target device: Nothing Phone (2a) Plus (Dimensity 7350 Pro, 8 GB RAM), Android 1
 
 ## Status
 
+Version 1.10.0 was measured on the phone itself (31 December 2026). The language model runs on the phone's
+graphics chip (LiteRT-LM) and begins an answer half a second after the request; an action is complete in about
+two seconds. The model is shown everything the phone can do and chooses the action for a request in any
+wording: on requests it had never seen it chose right about nine times in ten, and together with the instant
+rules 24 of 25. Spoken requests are heard by the phone's own on-device recognition. English words in an answer
+are written in Hindi letters for the bundled Hindi voice. See docs/TESTING.md, "Version 1.9 and 1.10.0".
+
 Version 1.5.0 uses a small streaming speech model for spoken requests, about fourteen times faster on the
 phone's kind of processor than Whisper small (docs/MODEL_SELECTION.md). Version 1.4.0 hands music, rides, news and live facts to the apps that do them, writes documents such as a
 business plan, and gives the speech model a vocabulary hint. Version 1.3.0 added instant saving of dictated work, an exact business calculator, and answers to general
 questions; it was tested on a laptop, including with the real models. Version 1.2.0 added everyday requests (time, alarm, timer, torch, volume, opening apps, writing a message),
-listening on after an answer, and the assistant sheet on "Hey Deep". It was tried by voice on an Android 17
+listening on after an answer, and the assistant sheet on "Hey Jeno". It was tried by voice on an Android 17
 emulator (see docs/TESTING.md); the acceptance run and ARM results below are from 1.0.0 and were not repeated.
 
 | What | State |
 |---|---|
-| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic | Built. 114 automated tests pass on a laptop. |
-| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 57 automated tests pass on a laptop against a simulated Android framework. |
+| Planning, review, reports, parsing, memory search, encryption, phone-command and name-matching and heat-protection logic, the list of the phone's actions | Built. 138 automated tests pass on a laptop. |
+| Android layer: database, alarms, restart recovery, assistant, model management, phone actions and their confirmation rules, heat protection | Built. 72 automated tests pass on a laptop against a simulated Android framework. |
 | Real AI models through the app's own native code | Built. 15 tests with the real models passed on a laptop (x86-64) for version 1.0.0; after the 1.1.0 change to speaking and interruption, the 3 tests that cover it were run and pass. |
 | The same models as ARM code for the phone's processor type | 6 of 6 checks pass under ARM CPU emulation on a laptop. |
 | Release APK (arm64) and its on-phone tests | Built, signed, committed in `dist/`. |
 | On an Android 17 emulator (x86-64, software-emulated) | The whole acceptance run passes there, started the way Termux starts it on the phone: install, models, every feature check including the assistant sheet, a dry-run call, a message reply sent only after "yes", the wake-word listener, encryption, alarms, deep idle, process kill, crash scan; exit code 0. Speed is not judged there. |
-| **On the actual phone** | **Not tested.** No physical device was available during development. `bash scripts/phone.sh test` on the phone is the test. |
+| **On the actual phone** (Nothing Phone (2a) Plus, Android 17) | The release app runs there. Measured on it: hearing, both runtimes of the language model, the model's choice of actions (the model alone, nothing carried out), and a few spoken requests end to end. Not done on it: the acceptance run, the on-device test suite, calls, messages, alarms and opening other apps by test. |
 
 [docs/TESTING.md](docs/TESTING.md) lists exactly what was run where, and what remains unverified.
 
@@ -56,7 +63,7 @@ reaches the phone by cloning the repository in Termux. Nothing is built on the p
 ```bash
 pkg update -y && pkg install -y git
 git clone --depth 1 <this repository> deepranjan-ai && cd deepranjan-ai
-bash scripts/phone.sh            # installs the app, downloads and verifies the models (3.7 GB, once)
+bash scripts/phone.sh            # installs the app, downloads and verifies the models (6 GB, once)
 bash scripts/phone.sh connect    # optional: let Termux control the phone, then
 bash scripts/phone.sh test       #   check every feature on the phone and get a report
 bash scripts/phone.sh update     # later: pull and install a new version

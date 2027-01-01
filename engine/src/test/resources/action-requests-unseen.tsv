@@ -1,0 +1,35 @@
+# Requests written after the model's instructions were finished and never looked at while they were changed: what the
+# model does with wordings nobody prepared it for. Do not use this file to improve the instructions; when it has been used
+# for that, move its lines to action-requests.tsv and write new ones here.
+# request<TAB>do or say<TAB>the action wanted (or a word the answer must have)<TAB>a detail the action must carry
+andhere mein kuch nahi dikh raha light do	do	torch	true
+टॉर्च की अब ज़रूरत नहीं	do	torch	false
+Flipkart khol do zara	do	open_app	flipkart|फ्लिपकार्ट
+मुझे फ़ोन की सेटिंग्स में जाना है	do	open_app|settings	
+Jagjit Singh ki ghazal sunni hai	do	play	jagjit|जगजीत|ghazal
+didi ko phone milao	do	call	didi|दीदी
+Manoj ko bol do WhatsApp pe ki maal kal aayega	do	message	manoj|मनोज
+CA sahab ko mail bhejo audit report ke liye	do	email	ca
+jo message abhi aaya wo sunao	do	read_message	
+Connaught Place ka rasta dikhao	do	navigate	connaught
+online search karo aaj ka dollar rate	do	web_search	dollar
+raat ko 11 baje ka alarm set karo	do	alarm	
+पाँच मिनट बाद बता देना	do	timer|reminder	
+awaaz bahut kam hai tez karo	do	volume	up|max
+gaana aage badhao agla wala	do	media	next
+wifi ki setting kholo	do	settings	wifi
+ek photo kheench lo	do	camera	
+aaj ka samachar sunao	do	news	
+Ola book kar do airport ke liye	do	ride	ola|ओला
+charging kitni hai phone mein	do	battery	
+Tuesday ko dukaan ka kiraya dena hai likh lo	do	task|reminder	kiraya|dukaan|rent|किराया|दुकान
+कल 11 बजे Mehta ji के साथ मीटिंग लगा दो	do	meeting	mehta|मेहता
+subah 8 baje yaad dilana ki bank jaana hai	do	reminder|alarm	
+ye yaad rakho ki locker ka number 42 hai	do	remember	42
+stock check karne wala kaam khatam ho gaya	do	task_done	stock
+GST number kaise milta hai	say	.	
+phone garam kyun ho jata hai	say	.	
+UPI se paise kaise bhejte hain	say	.	
+वाईफाई और हॉटस्पॉट में क्या अंतर है	say	.	
+camera ka flash kab use karna chahiye	say	.	
+YouTube channel se paise kaise kamate hain	say	.	

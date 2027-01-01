@@ -1,6 +1,8 @@
 {
   "comment": "Model files used by the app, with the SHA-256 each must match. Kept identical to app/.../ai/ModelCatalog.kt (a unit test fails if they differ).",
   "models": [
+    {"id": "llm-gemma4-e2b-litert", "kind": "LLM", "recommended": true, "files": [
+      {"name": "gemma-4-E2B-it.litertlm", "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm", "sha256": "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415", "bytes": 2481831936}]},
     {"id": "llm-gemma4-e2b", "kind": "LLM", "recommended": true, "files": [
       {"name": "gemma-4-E2B-it-Q4_K_M.gguf", "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf", "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8", "bytes": 3106738272}]},
     {"id": "llm-qwen35-2b", "kind": "LLM", "recommended": false, "files": [

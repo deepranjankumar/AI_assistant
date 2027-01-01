@@ -166,6 +166,29 @@ class AssistantLogicTest {
         assertEquals("(nothing is saved yet)", ContextBuilder.build(NOW, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 100, count))
     }
 
+    /** A spoken question gets only the records it is about: a phone reads a long prompt for half a minute. */
+    @Test fun aSpokenQuestionIsGivenOnlyTheRecordsItIsAbout() {
+        val count: (String) -> Int = { it.length / 4 }
+        val tasks = (1..30L).map { task(it, "Task number $it", due = TODAY.plusDays(it).atStartOfDay()) } +
+            listOf(task(40, "वर्मा ट्रेडर्स का पेमेंट करना है", due = TODAY.plusDays(1).atStartOfDay()), task(41, "Call the bank about the loan", due = TODAY.atStartOfDay()))
+        val meetings = listOf(meeting(1, "Review", 16, attendees = "Sharma ji"), meeting(2, "गुप्ता जी के साथ मीटिंग", 11, date = TODAY.plusDays(1)))
+        val goals = listOf(goal(1, "Reach 50 distributors"))
+        fun ctx(q: String, hits: List<Hit<MemoryItem>> = emptyList()) = ContextBuilder.forQuestion(NOW, q, hits, tasks, meetings, goals, emptyList(), emptyList(), 350, count)
+        // What everybody asks: nothing of the user's is read.
+        for (q in listOf("भारत की राजधानी क्या है", "GST क्या होता है", "What is the capital of Australia?", "चाय कैसे बनाते हैं", "interview की तैयारी कैसे करें", "एक अच्छा चुटकुला सुनाओ", "आप कैसे हैं"))
+            assertEquals(q, ContextBuilder.NOTHING_RELATED, ctx(q))
+        // What names a record: that record, and not the thirty others.
+        ctx("वर्मा ट्रेडर्स का पेमेंट कब करना है").let { assertTrue(it, it.contains("वर्मा ट्रेडर्स का पेमेंट")); assertTrue(it, !it.contains("Task number")) }
+        ctx("गुप्ता जी के साथ मीटिंग कब है").let { assertTrue(it, it.contains("गुप्ता जी के साथ मीटिंग | tomorrow")) }
+        ctx("what did the bank say about the loan").let { assertTrue(it, it.contains("Call the bank about the loan")) }
+        ctx("Sharma ji से कब मिलना है").let { assertTrue(it, it.contains("with Sharma ji")) }
+        // A remembered fact that was found is always there, marked as such.
+        ctx("सप्लायर को कितने दिन में पैसे देने हैं", listOf(Hit(mem(1, "Verma Traders gets 45 days credit"), 0.8, 0.8, 0.0))).let { assertTrue(it, it.contains("remembered: Verma Traders gets 45 days credit [confirmed;")) }
+        // About the user's own things without naming any: what is due next, within the budget.
+        ctx("मेरा अगला काम क्या है").let { assertTrue(it, it.contains("Call the bank about the loan")); assertTrue(it, it.contains("meeting: Review")); assertTrue(count(it) <= 350) }
+        assertTrue(ContextBuilder.asksAboutOwn("मैंने तुम्हें क्या बताया था")); assertTrue(ContextBuilder.asksAboutOwn("what is my plan")); assertTrue(!ContextBuilder.asksAboutOwn("मुझे बताओ भारत की राजधानी क्या है"))
+    }
+
     // ---------------------------------------------------------------- decision support
 
     @Test fun decisionReportSeparatesFactsAssumptionsAndSuggestions() {

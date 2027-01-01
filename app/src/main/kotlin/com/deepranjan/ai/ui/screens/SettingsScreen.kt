@@ -179,7 +179,14 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
                 }
                 Muted("Notification access is granted on a system screen: find Deepranjan AI in the list and switch it on. Only messages from WhatsApp and WhatsApp Business are looked at, and only in memory.")
-                Toggle("Ask before every call", "Off: a name that clearly matches one contact is called at once. Unclear names are always asked about.", s.askBeforeCalling) { v -> vm.updateSettings { it.copy(askBeforeCalling = v) } }
+                val pressOk = remember(tick) { com.deepranjan.ai.agent.PlayTapper.instance != null }
+                StatusLine(pressOk, if (pressOk) "Press play: on (songs start by themselves)" else "Press play: off (music apps only open, the song does not start)", if (pressOk) "Change" else "Open") {
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                }
+                Muted("YouTube and other music apps cannot be told by another app to play a song, only to search for it. With Press play on, the assistant presses the matching result " +
+                    "for you. It is switched on in Accessibility (Installed apps > Deepranjan AI: press play). If Android greys it out, open App info for Deepranjan AI, " +
+                    "menu (⋮) > Allow restricted settings, then try again. It works only inside music apps, for ten seconds after you ask.")
+                Toggle("Ask before every call", "Off: the contact that best matches the name is called at once, and its name is said. When several contacts match equally you are asked which one.", s.askBeforeCalling) { v -> vm.updateSettings { it.copy(askBeforeCalling = v) } }
 
                 Spacer(Modifier.height(8.dp))
                 Text("What you call people", style = MaterialTheme.typography.titleSmall)
@@ -214,12 +221,23 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Toggle("Use the phone's own speech recognition", "Writes Hindi, English and the mix of both best, and shows the words while you speak. It runs on the phone without the internet, in the phone's speech service (Google's on most phones), not in this app's own models. Off: only this app's models listen.", s.phoneSpeech) { v -> vm.updateSettings { it.copy(phoneSpeech = v) } }
             if (s.phoneSpeech) {
                 val g = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.deepranjan.ai.App).graph
+                val has = g.phoneSpeech.known
                 Muted(when {
                     !g.phoneSpeech.available() -> "This phone has no on-device speech recognition; the app's own models are used."
-                    g.phoneSpeech.missing != null -> "The phone does not have Hindi for on-device recognition yet; the app's own models are used until it does."
+                    has == com.deepranjan.ai.voice.PhoneSpeech.Has.INSTALLED -> "Hindi is installed in the phone's speech recognition: that is what listens to you."
+                    has == com.deepranjan.ai.voice.PhoneSpeech.Has.COMING -> "The phone is fetching Hindi for its speech recognition. Until it is there, the app's own small model listens, which mishears more."
+                    has == com.deepranjan.ai.voice.PhoneSpeech.Has.NOT_OFFERED -> "This phone's speech recognition does not offer Hindi on the device; the app's own models listen."
+                    has == com.deepranjan.ai.voice.PhoneSpeech.Has.CAN_BE_FETCHED || g.phoneSpeech.missing != null -> "The phone has not fetched Hindi for its speech recognition yet, so the app's own small model listens, which mishears more. Press the button below once, with the internet on."
                     else -> "The phone offers on-device speech recognition. If Hindi is not recognised, get the language below (needs the internet once)."
                 })
-                TextButton(onClick = { g.phoneSpeech.download("hi-IN") }) { Text("Get Hindi for the phone's speech recognition") }
+                if (has != com.deepranjan.ai.voice.PhoneSpeech.Has.INSTALLED) {
+                    TextButton(onClick = { g.phoneSpeech.download("hi-IN") { g.note("the phone's own recognition, fetching hi-IN: $it") } }) { Text("Get Hindi for the phone's speech recognition") }
+                    // The way that always works: the speech service's own screen, where a language is added by hand.
+                    g.phoneSpeech.settingsScreen()?.let { screen ->
+                        TextButton(onClick = { runCatching { ctx.startActivity(screen) } }) { Text("Or add it yourself: open the phone's speech languages") }
+                        Muted("On that screen: Add a language (or Offline speech recognition), then Hindi (India).")
+                    }
+                }
             }
             run {
                 val g = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.deepranjan.ai.App).graph
@@ -233,11 +251,11 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             }
             Toggle("Save what I dictate at once", "A spoken task, meeting or \"remember that...\" is saved immediately in your own words. Off: the AI model reads every sentence first and writes an English title, which takes several seconds each time.", s.instantDictation) { v -> vm.updateSettings { it.copy(instantDictation = v) } }
             Toggle("Keep listening after an answer", "After answering, it listens five more seconds, so you can ask the next thing without pressing anything.", s.followUps) { v -> vm.updateSettings { it.copy(followUps = v) } }
-            Toggle("Allow on the lock screen", "Off: on a locked phone the assistant button asks you to unlock first, and \"Hey Deep\" does not read or send messages. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }
+            Toggle("Allow on the lock screen", "Off: on a locked phone the assistant button asks you to unlock first, and \"Hey Jeno\" does not read or send messages. On: anyone holding the phone can give it commands.", s.assistWhenLocked) { v -> vm.updateSettings { it.copy(assistWhenLocked = v) } }
 
             Spacer(Modifier.height(8.dp))
             Text("Hands-free (optional)", style = MaterialTheme.typography.titleSmall)
-            Toggle("Listen for \"Hey Deep\"", "Keeps the microphone open in the background, with a notification that stays visible. Sound is checked in memory and not recorded. " +
+            Toggle("Listen for \"Hey Jeno\"", "Keeps the microphone open in the background, with a notification that stays visible. Sound is checked in memory and not recorded. " +
                 "It uses noticeably more battery, and Android pauses it after a restart until you open the app.", s.wakeWord) { v ->
                 if (v && !micOk) micPerm.launch(Manifest.permission.RECORD_AUDIO) else vm.setWakeWord(v)
             }
