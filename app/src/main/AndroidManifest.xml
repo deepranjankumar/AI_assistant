@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Voice commands and meeting recording. Asked for only when the user first taps the microphone. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Briefing, reminder and "meeting is being recorded" notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

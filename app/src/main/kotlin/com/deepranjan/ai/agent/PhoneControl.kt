@@ -34,6 +34,12 @@ interface PhoneControl {
     fun play(query: String, app: String): Boolean = false
     /** Whether the assistant can press the result in a music app itself (the "press play" accessibility service is on). */
     fun canPress(): Boolean = false
+    /** Switches off the alarm at [hour]:[minute], or shows the alarms when no time is given; false when the clock app cannot. */
+    fun alarmOff(hour: Int?, minute: Int?): Boolean = false
+    /** The time of day of the next alarm set on the phone, if the phone tells. */
+    fun nextAlarm(): java.time.LocalTime? = null
+    /** The route from [from] (empty: where the phone is) to [to], on the map with its traffic. */
+    fun route(from: String, to: String): Boolean = navigate(to)
     /** Types [place] as the destination in the ride app [app] that was just opened; false when this cannot be done. */
     fun fillPlace(app: String, place: String): Boolean = false
     /** Shows today's news in the phone's news app or browser. */
@@ -80,19 +86,15 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
 
     override fun canPress() = PlayTapper.instance != null
 
-    override fun fillPlace(app: String, place: String): Boolean {
-        val tapper = PlayTapper.instance ?: return false
-        val pkg = launchers()[app] ?: return false
-        tapper.fillPlace(pkg, place) { what -> note("ride: $what in $app") }
-        return true
-    }
-
     private fun installed(pkg: String) = context.packageManager.getLaunchIntentForPackage(pkg) != null
 
     /** The app's own search for [q], the screen the result is pressed on. */
     private fun openSearch(pkg: String, q: String): Boolean = when (pkg) {
-        "com.google.android.youtube" -> start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q)) ||
-            start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))).setPackage(pkg))
+        // The results link first: with a video already playing, YouTube's search request left the video in front and searched
+        // nothing (seen on the phone); the link opens the results and shrinks the video.
+        "com.google.android.youtube" -> start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))).setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)) ||
+            start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q))
         YT_MUSIC -> start(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=" + Uri.encode(q))).setPackage(pkg))
         "com.spotify.music" -> start(Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + Uri.encode(q))).setPackage(pkg))
         else -> start(Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra(SearchManager.QUERY, q)) ||
@@ -105,6 +107,8 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
         // that it plays, in YouTube as in Spotify. No app named: YouTube, which plays without signing in.
         PlayTapper.instance?.let { tapper ->
             val q = query.ifBlank { "songs" }
+            // What plays now is paused first: the new song is then the only sound, and whether it plays can be told.
+            if (audio.isMusicActive) press(KeyEvent.KEYCODE_MEDIA_PAUSE)
             val target = pkg?.takeIf { installed(it) } ?: listOf("com.google.android.youtube", YT_MUSIC, "com.spotify.music").firstOrNull { installed(it) }
             if (target != null && openSearch(target, q)) {
                 tapper.press(target, q) { what ->
@@ -199,9 +203,22 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
 
     /** Android lets an app open another app's screen only while it is on screen itself; otherwise it silently does nothing. */
     private fun start(intent: Intent): Boolean {
-        if ((context.applicationContext as? App)?.inForeground != true) return false
+        // Android lets an app whose accessibility service is switched on ("Press play") open screens from the background too,
+        // as when getting the user ready for a plan.
+        if ((context.applicationContext as? App)?.inForeground != true && PlayTapper.instance == null) return false
         return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
     }
+
+    override fun nextAlarm(): java.time.LocalTime? = runCatching {
+        context.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.triggerTime?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+        }
+    }.getOrNull()
+
+    override fun alarmOff(hour: Int?, minute: Int?): Boolean =
+        if (hour == null) start(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+        else start(Intent(AlarmClock.ACTION_DISMISS_ALARM).putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute ?: 0).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
 
     override fun alarm(hour: Int, minute: Int) = start(Intent(AlarmClock.ACTION_SET_ALARM)
         .putExtra(AlarmClock.EXTRA_HOUR, hour).putExtra(AlarmClock.EXTRA_MINUTES, minute).putExtra(AlarmClock.EXTRA_SKIP_UI, true))
@@ -233,6 +250,9 @@ class AndroidPhoneControl(private val context: Context) : PhoneControl {
     }
 
     override fun navigate(place: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place))))
+
+    override fun route(from: String, to: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/dir/?api=1" +
+        (if (from.isNotBlank()) "&origin=" + Uri.encode(from) else "") + "&destination=" + Uri.encode(to) + "&travelmode=driving"))) || navigate(to)
 
     // The browser does the searching; this app itself still opens no connection.
     // The browser is opened on the results. ("Web search" as such goes to whichever app claims it, which on some phones shows nothing.)

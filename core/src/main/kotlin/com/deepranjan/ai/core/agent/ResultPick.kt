@@ -24,6 +24,9 @@ object ResultPick {
      */
     private val actionButton = Regex("^\\s*(add|remove|save|like|unlike|follow|unfollow|download|share|more options|more|hide|report|subscribe|जोड़ें|हटाएं|सेव|लाइक|डाउनलोड|शेयर|सदस्यता)\\b", RegexOption.IGNORE_CASE)
 
+    /** A channel or a profile is a page of results, not something that plays ("Kumar Sanu, Official Artist Channel" was pressed and nothing new played). */
+    private val notPlayable = Regex("(\\bchannel\\b|\\bsubscribers?\\b|चैनल|सब्सक्राइबर)", RegexOption.IGNORE_CASE)
+
     private val aboutTheSearch = Regex("^\\s*(did you mean|showing results for|search instead for|no results|results for|now playing|क्या आपका मतलब|इसके नतीजे)", RegexOption.IGNORE_CASE)
 
     private fun words(s: String): List<String> =
@@ -46,7 +49,7 @@ object ResultPick {
     fun best(query: String, items: List<Item>): Int? {
         val queryKey = words(query).joinToString(" ")
         val candidates = items.withIndex().filter { (_, it) ->
-            !it.editable && !it.sponsored && it.text.isNotBlank() && words(it.text).joinToString(" ") != queryKey && !aboutTheSearch.containsMatchIn(it.text) && !actionButton.containsMatchIn(it.text)
+            !it.editable && !it.sponsored && it.text.isNotBlank() && words(it.text).joinToString(" ") != queryKey && !aboutTheSearch.containsMatchIn(it.text) && !actionButton.containsMatchIn(it.text) && !notPlayable.containsMatchIn(it.text)
         }
         if (candidates.isEmpty()) return null
         val specific = words(query).any { it !in filler }

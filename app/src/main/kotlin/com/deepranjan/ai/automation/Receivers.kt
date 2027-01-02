@@ -34,6 +34,7 @@ class AutomationReceiver : BroadcastReceiver() {
                     ACTION_BRIEFING -> runner.morningBriefing(late = false, maySpeak = true)
                     ACTION_REVIEW -> runner.eveningReviewPrompt(maySpeak = true)
                     ACTION_REMINDER -> runner.fireDueReminders(maySpeak = true)
+                    ACTION_PREPARE -> runner.prepare()
                 }
                 graph.scheduler.scheduleAll()
             } finally {
@@ -46,6 +47,7 @@ class AutomationReceiver : BroadcastReceiver() {
         const val ACTION_BRIEFING = "com.deepranjan.ai.action.BRIEFING"
         const val ACTION_REVIEW = "com.deepranjan.ai.action.REVIEW"
         const val ACTION_REMINDER = "com.deepranjan.ai.action.REMINDER"
+        const val ACTION_PREPARE = "com.deepranjan.ai.action.PREPARE"
     }
 }
 
@@ -116,6 +118,65 @@ class AutomationRunner(private val context: Context, private val graph: AppGraph
         if (maySpeak && s.speakReminders && spoken.isNotEmpty()) speak(spoken.joinToString(" "))
     }
 
+    /**
+     * Gets the user ready for what is planned in the next half hour: the model decides what helps (look up the weather,
+     * traffic or news on the way; book the ride the plan asks for; advice), it is done, and the result is said aloud.
+     */
+    suspend fun prepare(now: LocalDateTime = LocalDateTime.now()) {
+        val s = graph.settings.get()
+        val items = planned(now)
+        val done = prepared(now)
+        for (item in com.deepranjan.ai.core.planning.Preparation.due(items, done, now)) {
+            markPrepared(item.key, now)
+            val at = item.at.toLocalTime().toString()
+            val out = runCatching {
+                graph.ai.withLlm("Getting ready for the plan") { llm ->
+                    llm.generate(com.deepranjan.ai.core.llm.LlmRequest(listOf(
+                        com.deepranjan.ai.core.llm.LlmMessage.system(com.deepranjan.ai.core.llm.Prompts.prepareSystem(s.planner.userName, s.planner.userNameHi, now, item.title, at)),
+                        com.deepranjan.ai.core.llm.LlmMessage.user(item.title)), maxTokens = 220, temperature = 0.3f, jsonSchema = com.deepranjan.ai.core.llm.Prompts.prepareSchema)).text
+                }
+            }.getOrNull()
+            val o = out?.let { com.deepranjan.ai.core.llm.JsonTools.firstObject(it) }
+            fun f(k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim().orEmpty()
+            val parts = ArrayList<String>()
+            f("advice_hi").takeIf { it.isNotBlank() }?.let { parts += it }
+            val check = f("check")
+            if (check.isNotBlank()) graph.otherAi.anyApp(com.deepranjan.ai.core.agent.OtherAiAnswer.apps.getValue("gemini"))?.let { app ->
+                graph.otherAi.ask(app, "$check\n(Answer in 2-3 short sentences in simple Hinglish. Say clearly if there is rain, extreme heat or any incident.)")?.let { parts += com.deepranjan.ai.core.agent.OtherAiAnswer.forSpeech(it).take(500) }
+            }
+            val rideApp = f("ride_service"); val rideTo = f("ride_to")
+            if (rideApp.isNotBlank() || rideTo.isNotBlank()) parts += graph.quickAgent.run(com.deepranjan.ai.core.agent.QuickCommand.Ride(rideApp, rideTo), now).speechHi
+            // Going somewhere by oneself: the route is put on the map, with its traffic, ready to start.
+            else f("route_to").takeIf { it.isNotBlank() }?.let { to ->
+                val from = f("route_from")
+                if (graph.quickAgent.phone.route(from, to)) parts += "$to का रास्ता ट्रैफ़िक के साथ मैप में खोल दिया है।"
+            }
+            val said = "${s.planner.userNameHi}, $at पर ${item.title}। " + parts.joinToString(" ").ifBlank { "तैयार हो जाइए।" }
+            graph.note("getting ready for \"${item.title}\" at $at: ${said.take(200)}")
+            Notifications.post(context, Notifications.ID_REMINDER_BASE + 900 + (item.key.hashCode() and 0x3f),
+                Notifications.base(context, Notifications.CH_REMINDER, "Getting ready: ${item.title} at $at", said, "dashboard", 900 + (item.key.hashCode() and 0x3f))
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(said)).setPriority(NotificationCompat.PRIORITY_HIGH).build())
+            if (s.speakReminders) speak(said)
+        }
+    }
+
+    /** Today's open tasks and meetings that have a time of day. */
+    suspend fun planned(now: LocalDateTime): List<com.deepranjan.ai.core.planning.Preparation.Item> {
+        val today = now.toLocalDate()
+        val tasks = graph.repo.allTasks().filter { it.isOpen && it.dueHasTime && it.due?.toLocalDate() == today }
+            .map { com.deepranjan.ai.core.planning.Preparation.Item("task:${it.id}@${it.due}", it.title, it.due!!) }
+        val meetings = graph.repo.allMeetings().filter { it.start.toLocalDate() == today }
+            .map { com.deepranjan.ai.core.planning.Preparation.Item("meeting:${it.id}@${it.start}", it.title + if (it.location.isNotBlank()) " (${it.location})" else "", it.start) }
+        return tasks + meetings
+    }
+
+    private val store get() = context.getSharedPreferences("prepared", Context.MODE_PRIVATE)
+    fun prepared(now: LocalDateTime): Set<String> = store.getStringSet(now.toLocalDate().toString(), emptySet()).orEmpty()
+    private fun markPrepared(key: String, now: LocalDateTime) {
+        val day = now.toLocalDate().toString()
+        store.edit().clear().putStringSet(day, prepared(now) + key).apply()      // only today's are kept
+    }
+
     /** Delivers whatever should already have happened today but did not (phone was off, process was killed). */
     suspend fun catchUp(maySpeak: Boolean, now: LocalDateTime = LocalDateTime.now()) {
         val s = graph.settings.get()
@@ -124,6 +185,7 @@ class AutomationRunner(private val context: Context, private val graph: AppGraph
             AutomationEvent.EVENING_REVIEW -> eveningReviewPrompt(maySpeak = maySpeak, now = now)
         }
         fireDueReminders(maySpeak = maySpeak, now = now)
+        prepare(now)
     }
 
     private fun speak(textHi: String) {

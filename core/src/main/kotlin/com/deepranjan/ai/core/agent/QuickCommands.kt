@@ -14,6 +14,8 @@ sealed interface QuickCommand {
     data object Battery : QuickCommand
     /** [time] is null when none was said; the assistant asks. */
     data class Alarm(val time: LocalTime?) : QuickCommand
+    /** An alarm switched off: the one at [time], or all when null. */
+    data class AlarmOff(val time: LocalTime?, val dayPartSaid: Boolean = true) : QuickCommand
     data class Timer(val seconds: Int?) : QuickCommand
     data class Torch(val on: Boolean) : QuickCommand
     data class Volume(val change: Change) : QuickCommand { enum class Change { UP, DOWN, MUTE, MAX } }
@@ -35,6 +37,17 @@ sealed interface QuickCommand {
 }
 
 object QuickCommandParser {
+    /**
+     * Whether [cmd] may be carried out on the rules' reading alone when a model is there to read the sentence instead:
+     * only what does no harm or is undone at once (the time, the battery, the light, the sound, what is playing). The
+     * rules read "5 बजे का अलार्म बंद कर दो" as an alarm to set; anything with consequences is left to the model, which
+     * understands "off", "not", "tomorrow's" and the like.
+     */
+    fun light(cmd: QuickCommand): Boolean = cmd is QuickCommand.TellTime || cmd is QuickCommand.TellDate || cmd is QuickCommand.Battery ||
+        cmd is QuickCommand.Torch || cmd is QuickCommand.Volume || cmd is QuickCommand.Media || cmd is QuickCommand.SmallTalk ||
+        // Looking something up does no harm either ("आज सोने का भाव क्या है" went to the day's plan when it was left out).
+        cmd is QuickCommand.WebSearch || cmd is QuickCommand.News
+
     /** One word as heard, and its Latin spelling for matching. */
     private class Tok(val orig: String, val l: String)
 

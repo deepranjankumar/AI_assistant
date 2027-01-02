@@ -123,7 +123,9 @@ class DeviceAgent(
         if (!s.phoneActions) return AssistantReply(
             "Phone actions are switched off. Turn them on in Settings > Phone actions to let me call, read and answer messages, and prepare email.",
             "${s.planner.userNameHi}, फ़ोन एक्शन अभी बंद हैं। सेटिंग्स में फ़ोन एक्शन चालू कीजिए।")
-        if (cmd !is DeviceCommand.Call && !s.assistWhenLocked && locked()) return AssistantReply(
+        // On a locked phone nothing is done in the user's name, calls included: anyone near a locked phone can say the
+        // wake words, and a call is placed without asking. "Allow on the lock screen" in Settings changes this.
+        if (!s.assistWhenLocked && locked()) return AssistantReply(
             "Unlock the phone first. On a locked phone I do not read or send messages, unless you allow it in Settings > Phone actions > Allow on the lock screen.",
             "${s.planner.userNameHi}, मैसेज के लिए पहले फ़ोन अनलॉक कीजिए।")
         return when (cmd) {
@@ -273,8 +275,8 @@ class DeviceAgent(
 
     private fun callContact(c: ContactEntry, s: AppSettings, sure: Boolean): AssistantReply {
         val number = c.phones.firstOrNull() ?: return AssistantReply("${c.name} has no phone number saved.", "${s.planner.userNameHi}, ${c.name} का नंबर सेव नहीं है।")
-        // One contact fits best: it is called at once, and its name is said, so a wrong one can be hung up on.
-        // Several that fit equally are asked about before this (askWho): that is a choice, not a confirmation.
+        // The contact that fits best is called at once, and its name is said (asked for by the user: "कॉल शुभम मर" rightly
+        // called "Shubham Meril"). Several that fit equally are asked about before this (askWho): a choice, not a confirmation.
         if (!s.askBeforeCalling) return place(c.name, number, s)
         pending = Pending.ConfirmCall(c.name, number)
         return AssistantReply("Call ${c.name} ($number)? Say yes or no.", "${s.planner.userNameHi}, क्या ${c.name} को कॉल करूँ?", true)

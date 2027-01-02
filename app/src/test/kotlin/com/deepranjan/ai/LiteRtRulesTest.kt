@@ -51,7 +51,7 @@ class LiteRtRulesTest {
     @Test fun tokensAreEstimatedNearTheMeasuredNumbers() {
         // Measured on the phone: the fixed spoken-answer instructions, with the list of the phone's actions, and an example beside each, are about 1,650 tokens (more as actions are added).
         val fixed = LiteRtRules.fixedPartOf(Prompts.voiceSystem("Deepranjan", "दीपरंजन", now, "", false))
-        assertTrue(LiteRtRules.estimateTokens(fixed).toString(), LiteRtRules.estimateTokens(fixed) in 1500..2300)
+        assertTrue(LiteRtRules.estimateTokens(fixed).toString(), LiteRtRules.estimateTokens(fixed) in 1500..2700)
         assertTrue(LiteRtRules.estimateTokens("भारत की राजधानी क्या है") in 8..18)
         assertEquals(4, LiteRtRules.estimateTokens(""))
     }

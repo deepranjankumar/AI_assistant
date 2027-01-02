@@ -125,6 +125,15 @@ step-by-step roadmap with the AI model on the phone and keeps it as a goal, with
 after another (Goals and Tasks show them). Asking for it "from GPT" or "from Gemini" is fine: the phone cannot reach them
 without the internet, so the assistant makes it itself.
 
+**ChatGPT, Gemini and today's news.** "GPT से पूछो …" or "Gemini से पूछो …" opens that app, types the question,
+waits for the answer and reads it out. "आज की top 10 खबरें बताओ" asks Gemini (or ChatGPT) and reads the news out. "… का
+roadmap GPT से बनवा कर goal में डालो" asks ChatGPT for the plan and keeps its steps as your goal and tasks. This needs
+**Press play** switched on (Settings > Phone actions) and you signed in to those apps; it takes 15 to 30 seconds.
+
+**Short requests by rules, the rest by the AI model.** A request of up to six words ("टॉर्च जला दो") is done at once.
+Anything longer ("Rapido book karo Premium Height se Meril tak") is understood by the AI model, which picks what you
+meant from everything the phone can do, in about two seconds.
+
 **Words it heard wrongly are read for what you meant.** Speech recognition often mishears names and English words said in
 Hindi ("GPT" written "गपीटी"). The AI model is told to work out what was most likely meant and act on that, rather than
 refuse or ask again.

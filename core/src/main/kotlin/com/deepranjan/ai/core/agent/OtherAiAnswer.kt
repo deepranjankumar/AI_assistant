@@ -23,7 +23,7 @@ object OtherAiAnswer {
     /** Buttons and labels around an answer ("Copy", "Share", "Good response"): a line of one or two words that is not a number or a list item. */
     private fun isLabel(t: String): Boolean {
         val w = t.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        return w.size <= 2 && !Regex("^\\s*(\\d+[.)]|[-•*])").containsMatchIn(t) && !t.trim().endsWith("।") && !t.trim().endsWith(".")
+        return w.size <= 5 && !Regex("^\\s*(\\d+[.)]|[-•*])").containsMatchIn(t) && !Regex("[।.?!:₹%0-9]").containsMatchIn(t)
     }
 
     /**
@@ -33,7 +33,11 @@ object OtherAiAnswer {
     fun extract(items: List<String>, question: String): String {
         val at = items.indices.lastOrNull { i -> items[i].trim() == question.trim() || (items[i].length >= question.length / 2 && ResultPick.score(question, items[i]) >= 0.8) }
             ?: return ""
-        return items.drop(at + 1).filterNot { isLabel(it) }.joinToString("\n").trim()
+        // Below the question there may be the app's own notices and buttons before the answer (Google's "let Google use your
+        // precise location … Not this time" was read out once). The answer is the longest stretch of text between buttons.
+        val runs = ArrayList<MutableList<String>>().apply { add(ArrayList()) }
+        for (t in items.drop(at + 1)) if (isLabel(t)) { if (runs.last().isNotEmpty()) runs.add(ArrayList()) } else runs.last().add(t)
+        return runs.maxByOrNull { r -> r.sumOf { it.length } }.orEmpty().joinToString("\n").trim()
     }
 
     /** What is said aloud of an answer: without the marks of its formatting. */

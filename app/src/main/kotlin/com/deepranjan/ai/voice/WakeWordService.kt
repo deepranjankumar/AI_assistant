@@ -92,7 +92,7 @@ class WakeWordService : Service() {
         /** A complete short request with no new words for this long is taken as finished. */
         private const val COMPLETE_QUIET_MS = 350L
         const val WAKE_MODEL_ID = "wake-tiny"
-        private const val HEAT_CHECK_MS = 15_000L
+        private const val HEAT_CHECK_MS = 5_000L
         val state = MutableStateFlow(State())
 
         /** Why listening cannot start, or null when it can. */
@@ -114,6 +114,8 @@ class WakeWordService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     /** When the wake words were last recognised, for the record of how long each step takes. */
     @Volatile private var wokeAt = 0L
+    /** How much sound the wake check had: under its full 2.2 s, the speaker paused right after the wake words. */
+    @Volatile private var wakeSoundMs = 0L
     /** What the phone's own recognition has written so far of the utterance being heard. */
     @Volatile private var partialNow = ""
     private var job: Job? = null
@@ -181,8 +183,10 @@ class WakeWordService : Service() {
             val phoneSoFar = partialNow
             (WakeGate.matches(heard) || WakeGate.matches(phoneSoFar)).also { yes ->
                 // Words are written down only when the wake words were heard: other talk in the room stays out of the record.
-                graph.note("wake check: ${if (yes) "\"${heard.trim().take(24)}\"${if (phoneSoFar.isNotBlank()) " / phone: \"${phoneSoFar.take(16)}\"" else ""} -> HEY JENO" else "no"} (${head.size * 1000 / Audio.SAMPLE_RATE} ms of sound, checked in ${SystemClock.elapsedRealtime() - t0} ms)")
-                if (yes) { wokeAt = SystemClock.elapsedRealtime(); scope.launch { runCatching { graph.assistant.getReadyToAnswer() } } }
+                // Words are written down only when the wake words were heard: other talk in the room stays out of the record.
+                val shown = yes
+                graph.note("wake check: ${if (shown) "\"${heard.trim().take(24)}\"${if (phoneSoFar.isNotBlank()) " / phone: \"${phoneSoFar.take(16)}\"" else ""} -> " else ""}${if (yes) "HEY JENO" else "no"} (${head.size * 1000 / Audio.SAMPLE_RATE} ms of sound, checked in ${SystemClock.elapsedRealtime() - t0} ms)")
+                if (yes) { wokeAt = SystemClock.elapsedRealtime(); wakeSoundMs = head.size * 1000L / Audio.SAMPLE_RATE; scope.launch { runCatching { graph.assistant.getReadyToAnswer() } } }
             }
         }
         // The next request may come at any moment: the speech model is loaded now and stays.
@@ -204,7 +208,7 @@ class WakeWordService : Service() {
                 if (paused) { paused = false; status("Say \"Hey Jeno\""); graph.note("\"Hey Jeno\" is listening again") }
                 val audio = listen(graph, capture) ?: continue
                 state.update { it.copy(wakes = it.wakes + 1) }
-                runCatching { turn(graph, audio.sound, audio.heard) }.onFailure { e -> state.update { it.copy(lastHeard = "Problem: ${e.message ?: e.javaClass.simpleName}") } }
+                runCatching { turn(graph, audio.sound, audio.heard, audio.phoneTried) }.onFailure { e -> state.update { it.copy(lastHeard = "Problem: ${e.message ?: e.javaClass.simpleName}") } }
                 status("Say \"Hey Jeno\"")
             }
         } finally {
@@ -215,7 +219,7 @@ class WakeWordService : Service() {
 
     /** Holds the microphone until an utterance that began with the wake words has ended. Null when the microphone is needed elsewhere. */
     /** One utterance that began with the wake words; [heard] is what the phone's own recognition made of it, null when it did not. */
-    private class Utterance(val sound: FloatArray, val heard: String?)
+    private class Utterance(val sound: FloatArray, val heard: String?, val phoneTried: Boolean = false)
 
     @SuppressLint("MissingPermission")
     private suspend fun listen(graph: AppGraph, capture: WakeCapture): Utterance? = withContext(Dispatchers.IO) {
@@ -256,11 +260,22 @@ class WakeWordService : Service() {
         // clearly ("आवाज़ कम करो" over a song). It goes on by itself when the exchange is over, unless it was stopped.
         capture.onAccepted = { hush(true) }
         capture.onMore = { f -> toPhone?.trySend(pcm(f)) }
-        fun done(sound: FloatArray, heard: String?): Utterance { closePhone(); runCatching { readEnd?.close() }; return Utterance(sound, heard) }
+        fun done(sound: FloatArray, heard: String?): Utterance { closePhone(); runCatching { readEnd?.close() }; return Utterance(sound, heard, viaPhone) }
         val min = AudioRecord.getMinBufferSize(Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // Four seconds of buffer: the microphone keeps filling it while the wake words are being checked.
-        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, Audio.SAMPLE_RATE * 2 * 4))
+        // Music playing on the phone itself drowned "Hey Jeno" (eight tries missed over a song on the user's phone). While it
+        // plays, the microphone is opened the way a video call opens it, where Android takes the phone's own sound out.
+        val overMusic = getSystemService(AudioManager::class.java)?.isMusicActive == true && !hushed
+        if (overMusic != lastOverMusic) { lastOverMusic = overMusic; graph.note(if (overMusic) "\"Hey Jeno\": listening over the music playing on the phone" else "\"Hey Jeno\": listening normally") }
+        fun open(source: Int) = AudioRecord(source, Audio.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, Audio.SAMPLE_RATE * 2 * 4))
+        var rec = open(if (overMusic) MediaRecorder.AudioSource.MIC else MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        if (overMusic && rec.state != AudioRecord.STATE_INITIALIZED) {
+            graph.note("\"Hey Jeno\": the call-mode microphone could not be opened; listening normally")
+            rec.release(); rec = open(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); delay(2000); return@withContext null }
+        var loudest = 0f
+        var levelAt = SystemClock.elapsedRealtime()
         // The phone's own sound (music, the assistant's voice) taken out of what the microphone hears, where the phone can.
         val echo = runCatching { if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null }.getOrNull()
         val frame = ShortArray(Audio.SAMPLE_RATE / 50)          // 20 ms
@@ -275,11 +290,17 @@ class WakeWordService : Service() {
                 if (SystemClock.elapsedRealtime() >= nextHeatCheck) {
                     nextHeatCheck = SystemClock.elapsedRealtime() + HEAT_CHECK_MS
                     if (graph.heat.isHot()) return@withContext null          // the loop above waits until it has cooled
+                    // Music started or stopped: the microphone is opened again in the way that suits it.
+                    if (!capture.accepted && !hushed && (getSystemService(AudioManager::class.java)?.isMusicActive == true) != overMusic) return@withContext null
                 }
                 if (MicArbiter.neededElsewhere || MicArbiter.speaking || MeetingRecordingService.state.value.recording) return@withContext null
                 val n = rec.read(frame, 0, frame.size)
                 if (n <= 0) { delay(200); return@withContext null }
                 for (i in 0 until n) f[i] = frame[i] / 32768f
+                if (overMusic) {
+                    for (i in 0 until n) if (kotlin.math.abs(f[i]) > loudest) loudest = kotlin.math.abs(f[i])
+                    if (SystemClock.elapsedRealtime() - levelAt > 10_000) { graph.note("\"Hey Jeno\" over music: loudest sound in 10 s ${"%.3f".format(loudest)}"); loudest = 0f; levelAt = SystemClock.elapsedRealtime() }
+                }
                 capture.feed(if (n == f.size) f.copyOf() else f.copyOf(n))?.let { whole ->
                     // The pause that ends the sentence for this app: the phone is told the sound is over and has a moment to finish.
                     closePhone()
@@ -345,6 +366,7 @@ class WakeWordService : Service() {
             .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()).build()
     }
     @Volatile private var hushed = false
+    @Volatile private var lastOverMusic = false
     /** Other sound paused ([on]) while a request is heard and answered, or let go on. */
     private fun hush(on: Boolean) {
         val am = getSystemService(AudioManager::class.java) ?: return
@@ -353,13 +375,19 @@ class WakeWordService : Service() {
     }
 
     /** One request and its answer, including the yes/no the assistant may ask for. */
-    private suspend fun turn(graph: AppGraph, audio: FloatArray, byPhone: String?) = try { turnInner(graph, audio, byPhone) } finally { hush(false) }
+    private suspend fun turn(graph: AppGraph, audio: FloatArray, byPhone: String?, phoneTried: Boolean) = try { turnInner(graph, audio, byPhone, phoneTried) } finally { hush(false) }
 
-    private suspend fun turnInner(graph: AppGraph, audio: FloatArray, byPhone: String?) {
+    private suspend fun turnInner(graph: AppGraph, audio: FloatArray, byPhone: String?, phoneTried: Boolean) {
         graph.cancelQuestions()                 // "Hey Jeno" begins a new request
         status("Listening to you")
         scope.launch { runCatching { graph.speaker.prepare() } }
         val t0 = SystemClock.elapsedRealtime()
+        // The phone's recognition heard the sound and made nothing of it: the app's own, slower and weaker model would not
+        // do better (it took 9 s over a song once). The request is asked for again at once, in the sheet.
+        if (phoneTried && byPhone.isNullOrBlank() && !getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) {
+            graph.note("the request after the wake words was not heard: asked again")
+            if (inSheet("")) return
+        }
         val heard = byPhone?.trim()?.takeIf { it.isNotEmpty() }?.also { graph.note("after the wake words, heard by the phone's own recognition ${SystemClock.elapsedRealtime() - wokeAt} ms after the wake check: \"$it\"") }
             ?: graph.ai.transcribeCommand(audio).text.trim().also { heard -> graph.note("after the wake words, ${audio.size / 16_000} s of sound (the speaker stopped ${t0 - wokeAt} ms after the wake check), written in ${SystemClock.elapsedRealtime() - t0} ms: \"$heard\"") }
         // Heard by the phone's recognition from the sound the wake check already accepted: all of it was said to the
@@ -368,7 +396,11 @@ class WakeWordService : Service() {
         val fromPhone = byPhone?.trim()?.takeIf { it.isNotEmpty() }?.let { com.deepranjan.ai.core.agent.WakePhrase.stripAfterWake(it) }
         // A single short word left over ("जी" from "जेनो", reported by the user) is what is left of the wake words, not a
         // request: the request is listened for, instead of "जी" being answered and the turn ending.
-        val leftOver = fromPhone != null && fromPhone.split(Regex("\\s+")).filter { it.isNotBlank() }.let { w -> w.size <= 1 && w.sumOf { it.length } <= 4 }
+        // Or the whole utterance was too short to hold more than "Hey Jeno" ("हे यू कनऊ" was answered with a greeting).
+        // Or the speaker paused right after the wake words (the check ran on less than its full 2.2 s) and the phone wrote only a
+        // few words: that is how it writes "Hey Jeno" ("एज यू कनऊ" was answered with a greeting). The request is listened for.
+        val words = fromPhone?.split(Regex("\\s+"))?.filter { it.isNotBlank() }.orEmpty()
+        val leftOver = fromPhone != null && ((wakeSoundMs in 1 until 2_100 && words.size <= 3) || (words.size <= 1 && words.sumOf { it.length } <= 4))
         val decision = if (fromPhone != null) (if (fromPhone.isBlank() || leftOver) WakeDecision.Result.AskForRequest else WakeDecision.Result.Request(fromPhone))
             else WakeDecision.decide(heard, audio.size.toFloat() / Audio.SAMPLE_RATE)
         val said = when (val d = decision) {
@@ -384,7 +416,9 @@ class WakeWordService : Service() {
             }
             is WakeDecision.Result.Request -> d.text
             WakeDecision.Result.AskForRequest -> {
+                graph.note("only the wake words were heard: the sheet listens for the request")
                 if (inSheet("")) return
+                graph.note("the sheet did not open (phone locked or screen off?): listening here")
                 // Only the wake words were spoken: signal, then take the request.
                 chime()
                 val more = graph.recorder.record(maxSeconds = 15)

@@ -175,10 +175,11 @@ class Assistant(
 
         // 0. Something to do on the phone itself (call, message, email), or the answer to a question about one.
         if (agent != null && (agent.hasPending || pending == null)) {
-            agent.handle(said, rules = byRules)?.let { lastRoute = "phone action, by rules"; return it }
+            // Calls, messages and email have consequences: with a model there, it reads them (only the answer to the agent's own question is taken here).
+            agent.handle(said, rules = byRules && !ai.llmAvailable())?.let { lastRoute = "phone action, by rules"; return it }
         }
         if (quick != null && (quick.hasPending || (pending == null && agent?.hasPending != true))) {
-            quick.handle(said, now, rules = byRules)?.let { lastRoute = "everyday request, by rules"; return it }
+            quick.handle(said, now, rules = byRules, lightOnly = ai.llmAvailable())?.let { lastRoute = "everyday request, by rules"; return it }
         }
 
         // A sum: worked out exactly, at once, typed or spoken.
@@ -520,6 +521,7 @@ class Assistant(
     private suspend fun grounded(said: String, now: LocalDateTime, onSentence: ((String) -> Unit)?, onPartial: (String) -> Unit, advice: Boolean = false,
                                  otherwise: ParsedIntent? = null): AssistantReply {
         val sentences = SentenceStream()
+        var refusing = false
         val s = settings.get()
         if (!ai.llmAvailable()) throw LlmUnavailableException(
             "I can add tasks, reminders and meetings and show your plan without an AI model, but answering this needs one. Open Settings > AI models.")
@@ -537,7 +539,11 @@ class Assistant(
                 jsonSchema = if (advice) Prompts.voiceReplySchema else if (voice) Prompts.voiceReplyOrActionSchema else Prompts.replyOrActionSchema)) { piece ->
                 acc.append(piece)
                 if (otherwise != null) return@generate
-                if (onSentence != null) JsonTools.partialString(acc.toString(), "speech_hi")?.let { sentences.update(it).forEach(onSentence) }
+                // An answer that turns out to say "I cannot know this now" is not spoken: it is looked up instead (below).
+                val soFar = JsonTools.partialString(acc.toString(), "speech_hi")
+                if (soFar != null && otherAi != null && com.deepranjan.ai.core.assistant.DoesNotKnow.saysSo(soFar)) refusing = true
+                if (refusing) return@generate
+                if (onSentence != null) soFar?.let { sentences.update(it).forEach(onSentence) }
                 JsonTools.partialString(acc.toString(), if (voice) "speech_hi" else "display_en")?.let(onPartial)
             }.text
         }
@@ -559,6 +565,14 @@ class Assistant(
         val said2 = o?.str("speech_hi").orEmpty().ifBlank { JsonTools.partialString(out, "speech_hi").orEmpty() }
             // A model that is not held to the form and answered in plain words has still answered.
             .ifBlank { if (voice && '{' !in out) out.replace("```", "").trim() else "" }
+        // The model said it does not know or cannot see it now (today's news of a place, a price): what it cannot know is
+        // looked up instead, in Gemini or ChatGPT, and that answer is given. It was told to do this itself and does not always.
+        if (!advice && (refusing || (!sentences.started && com.deepranjan.ai.core.assistant.DoesNotKnow.saysSo(said2)))) otherAi?.let { other ->
+            other.anyApp(com.deepranjan.ai.core.agent.OtherAiAnswer.apps.getValue("gemini"))?.let { app ->
+                lastRoute = "the model did not know; looked up in ${other.label(app)}"
+                return askOther(app, said, s.planner.userNameHi)
+            }
+        }
         val en = o?.str("display_en").orEmpty().ifBlank { said2 }.ifBlank { "I could not produce an answer. Please try rephrasing." }
         val hi = said2.ifBlank { HindiSpeech.notFound(s.planner.userNameHi) }
         // Whatever came after the last full stop.

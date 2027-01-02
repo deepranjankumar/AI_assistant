@@ -9,9 +9,9 @@ class OfflineLockException : IOException("Offline lock is on. Turn it off in Set
 /**
  * The only place in the application that opens a network connection.
  *
- * The assistant's features never need the network; the single legitimate use is downloading
- * model files when the user asks for it. While the offline lock is on (the default) even that is
- * refused. A source-level test fails the build if any other file uses networking classes.
+ * Two uses only: downloading model files when the user asks for it (refused while the offline lock
+ * is on, the default), and reading the Google News feed for "keep an eye on my area" while that is
+ * switched on. A source-level test fails the build if any other file uses networking classes.
  */
 object NetworkGate {
     /** Mirrors the user's setting; starts locked until settings have been read. */
@@ -21,6 +21,29 @@ object NetworkGate {
     private val allowedHosts = listOf("huggingface.co", "hf.co", "github.com", "githubusercontent.com")
 
     fun isAllowedHost(host: String): Boolean = allowedHosts.any { host == it || host.endsWith(".$it") }
+
+    /** Mirrors "keep an eye on my area": the news feed may be read. Separate from the offline lock, which is about model downloads. */
+    @Volatile var newsAllowed: Boolean = false
+    private const val NEWS_HOST = "news.google.com"
+
+    /**
+     * Reads a news feed for "keep an eye on my area": only from Google News, only over HTTPS, only while the user has
+     * that switched on. Nothing about the user is sent but the search words (their area or business) in the address.
+     */
+    @Throws(IOException::class)
+    fun readNews(url: String): String {
+        if (!newsAllowed) throw IOException("Keeping an eye on the area is switched off")
+        val u = URL(url)
+        if (u.protocol != "https" || u.host != NEWS_HOST) throw IOException("News is read only from $NEWS_HOST")
+        val c = u.openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.connectTimeout = 15_000; c.readTimeout = 20_000
+        c.setRequestProperty("User-Agent", "news-reader")
+        try {
+            if (c.responseCode != 200) throw IOException("News feed answered ${c.responseCode}")
+            return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        } finally { c.disconnect() }
+    }
 
     @Throws(IOException::class)
     fun open(url: String, rangeFrom: Long = 0): HttpURLConnection {

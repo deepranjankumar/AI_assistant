@@ -52,6 +52,10 @@ class OtherAiTest {
         val screen = listOf("ChatGPT", "New chat", "OS का roadmap बनाओ", "Here is a roadmap:", "1. Learn C – 4 weeks", "2. Write a bootloader – 2 weeks", "Copy", "Share", "Message")
         assertEquals("Here is a roadmap:\n1. Learn C – 4 weeks\n2. Write a bootloader – 2 weeks", com.deepranjan.ai.core.agent.OtherAiAnswer.extract(screen, "OS का roadmap बनाओ"))
         assertEquals("", com.deepranjan.ai.core.agent.OtherAiAnswer.extract(listOf("ChatGPT", "Message"), "OS का roadmap बनाओ"))
+        // Seen on the phone: Google's location notice stood between the question and Gemini's answer.
+        val gemini = listOf("आज सोने का भाव क्या है", "Get more relevant responses", "To see more relevant places and info, let Google use your precise location.",
+            "Dismiss precise location prompt", "Not this time", "Aaj India mein 24K gold ka bhav lagbhag ₹1,25,840 per 10 grams hai.", "22K gold lagbhag ₹1,15,350 per 10 grams hai.", "Share")
+        assertEquals("Aaj India mein 24K gold ka bhav lagbhag ₹1,25,840 per 10 grams hai.\n22K gold lagbhag ₹1,15,350 per 10 grams hai.", com.deepranjan.ai.core.agent.OtherAiAnswer.extract(gemini, "आज सोने का भाव क्या है"))
     }
 
     @Test fun theAppIsKnownByHoweverItIsSaid() {

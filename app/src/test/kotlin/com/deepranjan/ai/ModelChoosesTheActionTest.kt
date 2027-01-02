@@ -32,6 +32,7 @@ class ModelChoosesTheActionTest {
     private val asked = ArrayList<LlmRequest>()
     private var modelSays = ""
     private var planSays = ""
+    private var nextAlarmAt: java.time.LocalTime? = null
     private lateinit var realPhone: PhoneControl
     private lateinit var realContacts: ContactsSource
     private lateinit var realDialer: PhoneDialer
@@ -47,6 +48,8 @@ class ModelChoosesTheActionTest {
             override fun volume(change: QuickCommand.Volume.Change) = did.add("volume $change")
             override fun media(key: QuickCommand.Media.Key) = did.add("media $key")
             override fun alarm(hour: Int, minute: Int) = did.add("alarm $hour:$minute")
+            override fun alarmOff(hour: Int?, minute: Int?) = did.add("alarm off $hour:$minute")
+            override fun nextAlarm() = nextAlarmAt
             override fun timer(seconds: Int) = did.add("timer $seconds")
             override fun apps() = listOf("WhatsApp", "YouTube", "Rapido")
             override fun open(app: String) = did.add("open $app")
@@ -151,6 +154,24 @@ class ModelChoosesTheActionTest {
         assertEquals(listOf("Learn C and computer architecture", "Write a bootloader", "Build a simple kernel"), tasks.map { it.title })
         assertEquals(NOW.toLocalDate().plusWeeks(12), goal.targetDate)
         assertTrue(r.speechHi, r.speechHi.contains("3 कदम"))
+    }
+
+    @Test fun aRequestWithConsequencesIsReadByTheModelNotTheRules() {
+        // Reported: "5 बजे का अलार्म बंद कर दो" set an alarm, because the rules saw "alarm" and "5 बजे" and not "बंद".
+        // Which 5 o'clock: the one that is set (here the evening one); with "शाम" said, the evening one whatever the model wrote.
+        nextAlarmAt = java.time.LocalTime.of(17, 0)
+        say("5 बजे का अलार्म बंद कर दो", """{"do":"alarm","time":"05:00","on":"false"}""")
+        assertEquals(route, listOf("alarm off 17:0"), did)
+        did.clear(); nextAlarmAt = java.time.LocalTime.of(5, 0)
+        say("5 बजे का अलार्म बंद कर दो", """{"do":"alarm","time":"05:00","on":"false"}""")
+        assertEquals(listOf("alarm off 5:0"), did)
+        did.clear()
+        say("शाम 5 बजे वाला अलार्म बंद कर दो", """{"do":"alarm","time":"05:00","on":"false"}""")
+        assertEquals(listOf("alarm off 17:0"), did)
+        // What does no harm is still done by the rules at once, without the model.
+        did.clear(); val before = asked.size
+        say("टॉर्च बंद करो", "")
+        assertEquals(listOf("torch false"), did); assertEquals(before, asked.size)
     }
 
     @Test fun aTypedRequestIsCarriedOutTheSameWay() {

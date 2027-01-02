@@ -22,12 +22,14 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
     fun cancelPending() { asking = null }
 
     /** @param rules whether a new request may be read by the rules at all; false leaves it to the model, and only an answer to this agent's own question is taken */
-    suspend fun handle(said: String, now: LocalDateTime, rules: Boolean = true): AssistantReply? {
+    /** @param lightOnly only what does no harm is taken by the rules ([QuickCommandParser.light]); the rest is left to the model */
+    suspend fun handle(said: String, now: LocalDateTime, rules: Boolean = true, lightOnly: Boolean = false): AssistantReply? {
         val s = settings.get()
         val open = asking.takeIf { hasPending }
         if (open == null && !rules) return null
+        val fresh = (if (rules) QuickCommandParser.parse(said, now) else null)?.takeIf { !lightOnly || QuickCommandParser.light(it) || open != null }
+        if (open == null && fresh == null) return null
         asking = null
-        val fresh = if (rules) QuickCommandParser.parse(said, now) else null
         if (open != null && Confirmation.parse(said) == false) return AssistantReply("Okay, nothing was set.", "ठीक है, रहने दिया।")
         if (open != null && fresh == null) {
             // The answer to "for when?".
@@ -44,6 +46,8 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
     /** Carries out a command that was understood elsewhere: the model chose it for a request no rule knows. */
     /** Today's news read out, when the app can get it (set by the app; null in tests). */
     var news: (suspend () -> AssistantReply?)? = null
+    /** The answer to something looked up, read out, when the app can get it (set by the app; null in tests). */
+    var lookUp: (suspend (String) -> AssistantReply?)? = null
 
     suspend fun run(cmd: QuickCommand, now: LocalDateTime): AssistantReply { asking = null; return run(cmd, settings.get(), now) }
 
@@ -71,6 +75,13 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
                 val shown = t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
                 if (phone.alarm(t.hour, t.minute)) AssistantReply("Alarm set for $shown.", "${HindiSpeech.time(t).removeSuffix(" पर")} का अलार्म लगा दिया।") else notOnScreen("set the alarm", hi)
             }
+            is QuickCommand.AlarmOff -> {
+                // "5 बजे वाला": whichever of 5:00 and 17:00 is the alarm that is set; with "शाम"/"सुबह" said, exactly that one.
+                val t = cmd.time?.let { w -> if (cmd.dayPartSaid) w else phone.nextAlarm()?.takeIf { it.hour % 12 == w.hour % 12 && it.minute == w.minute }?.withSecond(0) ?: w }
+                if (phone.alarmOff(t?.hour, t?.minute)) AssistantReply(if (t == null) "Here are your alarms." else "Switched off the ${t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))} alarm.",
+                    if (t == null) "अलार्म दिखा रहा हूँ।" else "${HindiSpeech.time(t).removeSuffix(" पर")} का अलार्म बंद कर दिया।", endsTurn = true)
+                else notOnScreen("switch the alarm off", hi)
+            }
             is QuickCommand.Timer -> {
                 val sec = cmd.seconds ?: return ask(cmd, "For how long?", "कितनी देर का टाइमर लगाऊँ?")
                 if (phone.timer(sec)) AssistantReply("Timer set for ${lengthEn(sec)}.", "${lengthHi(sec)} का टाइमर शुरू कर दिया।") else notOnScreen("set the timer", hi)
@@ -90,7 +101,9 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
                 if (phone.open(app)) AssistantReply("Opening $app.", "$app खोल रहा हूँ।", endsTurn = true) else notOnScreen("open $app", hi)
             }
             is QuickCommand.Navigate -> if (phone.navigate(cmd.place)) AssistantReply("Showing the way to ${cmd.place}.", "${cmd.place} का रास्ता दिखा रहा हूँ।", endsTurn = true) else notOnScreen("open the map", hi)
-            is QuickCommand.WebSearch -> if (phone.search(cmd.query)) AssistantReply("Searching the web for \"${cmd.query}\" in your browser.", "ब्राउज़र में खोज रहा हूँ।", endsTurn = true) else notOnScreen("open the browser", hi)
+            // Asked, not only looked up: the answer is got from Gemini or ChatGPT and read out ("आज गोल्ड का क्या प्राइस है"),
+            // and the browser is opened only when that cannot be done.
+            is QuickCommand.WebSearch -> lookUp?.invoke(cmd.query) ?: if (phone.search(cmd.query)) AssistantReply("Searching the web for \"${cmd.query}\" in your browser.", "ब्राउज़र में खोज रहा हूँ।", endsTurn = true) else notOnScreen("open the browser", hi)
             is QuickCommand.Play -> {
                 val what = cmd.query.ifBlank { "music" } + if (cmd.app.isNotBlank()) " on ${cmd.app}" else ""
                 if (phone.play(cmd.query, cmd.app)) {
@@ -103,8 +116,12 @@ class QuickAgent(var phone: PhoneControl, private val settings: SettingsStore) {
             }
             is QuickCommand.Ride -> {
                 val apps = phone.apps()
-                val app = (if (cmd.service.isNotBlank()) listOf(cmd.service) else listOf("Rapido", "Ola", "Uber", "Namma Yatri", "inDrive")).firstNotNullOfOrNull { AppNames.find(it, apps) }
-                    ?: return AssistantReply("I could not find ${cmd.service.ifBlank { "a ride app (Rapido, Ola or Uber)" }} on this phone.", "$hi, ${cmd.service.ifBlank { "कैब का ऐप" }} इस फ़ोन में नहीं मिला।")
+                // The ride app that was named. A name that is no ride app at all (the model wrote "any" once) counts as none named,
+                // and then whichever ride app is on the phone is used; a ride app that was named and is missing is said to be missing.
+                val rideApps = listOf("Rapido", "Ola", "Uber", "Namma Yatri", "inDrive")
+                val named = cmd.service.takeIf { n -> n.isNotBlank() && (AppNames.find(n, apps) != null || AppNames.find(n, rideApps) != null) }.orEmpty()
+                val app = (if (named.isNotBlank()) listOf(named) else rideApps).firstNotNullOfOrNull { AppNames.find(it, apps) }
+                    ?: return AssistantReply("I could not find ${named.ifBlank { "a ride app (Rapido, Ola or Uber)" }} on this phone.", "$hi, ${named.ifBlank { "कैब का ऐप" }} इस फ़ोन में नहीं मिला।")
                 if (phone.open(app)) {
                     // The destination is typed in for the user; pressing Book, which orders and pays for the ride, is left to them.
                     if (cmd.to.isNotBlank() && phone.fillPlace(app, cmd.to))

@@ -7,5 +7,5 @@
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
     android:notificationTimeout="250"
-    android:packageNames="com.google.android.youtube,com.google.android.apps.youtube.music,com.spotify.music,com.jio.media.jiobeats,com.gaana,com.bsbportal.music,com.amazon.mp3,com.rapido.passenger,com.olacabs.customer,com.ubercab,com.openai.chatgpt,com.google.android.apps.bard"
+    android:packageNames="com.google.android.youtube,com.google.android.apps.youtube.music,com.spotify.music,com.jio.media.jiobeats,com.gaana,com.bsbportal.music,com.amazon.mp3,com.rapido.passenger,com.olacabs.customer,com.ubercab,com.openai.chatgpt,com.google.android.apps.bard,com.google.android.googlequicksearchbox"
     android:description="@string/play_tapper_description" />

@@ -26,7 +26,7 @@ class PlayTapper : AccessibilityService() {
             private set
         private const val WINDOW_MS = 10_000L
         /** How long another assistant may take over its answer. */
-        private const val ASK_WINDOW_MS = 90_000L
+        private const val ASK_WINDOW_MS = 60_000L
         private const val ASK_EVERY_MS = 700L
         /** An answer that has not changed for this long, with no "stop" button on screen, is complete. */
         private const val ANSWER_STILL_MS = 3_000L
@@ -38,7 +38,9 @@ class PlayTapper : AccessibilityService() {
     }
 
     /** [pressed]: the result was pressed; what is left is the play button of the playlist or album it opened, if nothing plays. */
-    private class Job(val pkg: String, val query: String, var until: Long, val report: (String) -> Unit, var pressed: String? = null, var checkAt: Long = 0)
+    /** [tried]: results already pressed that did not play (a channel's page opened, say); the next best one is pressed instead. */
+    private class Job(val pkg: String, val query: String, var until: Long, val report: (String) -> Unit, var pressed: String? = null, var checkAt: Long = 0,
+                      val tried: MutableList<String> = ArrayList())
 
     /** A play button's words: after a playlist or an album is opened (Spotify), this starts it. */
     private val playButton = Regex("^\\s*(play|shuffle play|play all|shuffle|प्ले|चलाएं|सभी चलाएं)\\b", RegexOption.IGNORE_CASE)
@@ -55,7 +57,9 @@ class PlayTapper : AccessibilityService() {
 
     // ------------------------------------------------------------------ a place in a ride app
 
-    private class Fill(val pkg: String, val place: String, val until: Long, val report: (String) -> Unit, var stage: Int = 0, var typedAt: Long = 0)
+    /** [seen]: the short labels of buttons on the screen, for the record when no box is found (addresses and longer text are left out). */
+    private class Fill(val pkg: String, val place: String, val until: Long, val report: (String) -> Unit, var stage: Int = 0, var typedAt: Long = 0,
+                       var seen: List<String> = emptyList(), var tries: Int = 0)
     @Volatile private var fill: Fill? = null
     /** The box a ride app asks the destination in. */
     private val whereBox = Regex("(where to|where are you going|drop|destination|search|कहाँ|कहां|ड्रॉप)", RegexOption.IGNORE_CASE)
@@ -67,7 +71,11 @@ class PlayTapper : AccessibilityService() {
 
     private fun fillTick() {
         val f = fill ?: return
-        if (SystemClock.elapsedRealtime() > f.until) { fill = null; f.report(if (f.stage == 0) "no box for the destination was found" else "typed \"${f.place}\"; no suggestion matched it"); return }
+        if (SystemClock.elapsedRealtime() > f.until) {
+            fill = null
+            f.report(if (f.stage == 0) "no box for the destination was found; its buttons said: ${f.seen.take(12).joinToString(" | ")}" else "typed \"${f.place}\"; no suggestion matched it")
+            return
+        }
         runCatching { fillLook(f) }
         if (fill != null) main.postDelayed({ fillTick() }, ASK_EVERY_MS)
     }
@@ -80,7 +88,12 @@ class PlayTapper : AccessibilityService() {
             0 -> {
                 val field = editable(root)
                 if (field == null) {
-                    nodes.firstOrNull { whereBox.containsMatchIn(label(it)) && label(it).length <= 40 }?.let { (clickable(it) ?: it).performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                    f.tries++
+                    f.seen = nodes.filter { it.isClickable || clickable(it) != null }.map { label(it) }.filter { it.length <= 25 }.distinct()
+                    val box = nodes.firstOrNull { whereBox.containsMatchIn(label(it)) && label(it).length <= 40 }
+                    // No box by its words after a few looks: the topmost clickable thing that asks something ("…?") is tried.
+                        ?: nodes.takeIf { f.tries >= 4 }?.filter { label(it).trim().endsWith("?") && label(it).length <= 40 }?.minByOrNull { val r = Rect(); it.getBoundsInScreen(r); r.top }
+                    box?.let { (clickable(it) ?: it).let { c -> c.performAction(AccessibilityNodeInfo.ACTION_CLICK) || tap(c) } }
                     return
                 }
                 field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -127,9 +140,12 @@ class PlayTapper : AccessibilityService() {
         return null
     }
 
+    /** Gemini's app opens inside the Google app on many phones (seen on the user's): either is where the answer is. */
+    private fun sameApp(shown: String?, asked: String) = shown == asked || (asked == "com.google.android.apps.bard" && shown == "com.google.android.googlequicksearchbox")
+
     private fun askLook(a: Ask) {
         val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != a.pkg) return
+        if (!sameApp(root.packageName?.toString(), a.pkg)) return
         val now = SystemClock.elapsedRealtime()
         when (a.stage) {
             0 -> {
@@ -153,7 +169,9 @@ class PlayTapper : AccessibilityService() {
                 val answer = com.deepranjan.ai.core.agent.OtherAiAnswer.extract(texts, a.question)
                 val writing = nodes.any { stopButton.containsMatchIn(label(it)) && label(it).length <= 30 }
                 if (answer != a.answer) { a.answer = answer; a.sameSince = now }
-                else if (answer.isNotBlank() && !writing && now - a.sameSince >= ANSWER_STILL_MS) { ask = null; a.report(answer) }
+                // A short line alone ("Gemini is AI and can make mistakes", read once while Gemini was still thinking) is not taken
+                // for the answer unless it stays the only thing for a good while.
+                else if (answer.isNotBlank() && !writing && now - a.sameSince >= (if (answer.length >= 60) ANSWER_STILL_MS else ANSWER_STILL_MS * 4)) { ask = null; a.report(answer) }
             }
         }
     }
@@ -190,8 +208,20 @@ class PlayTapper : AccessibilityService() {
             // A playlist or an album opened instead of a song: its play button starts it.
             // The topmost one: the page's own. The small player at the bottom of the screen would only resume what played last.
             val r = Rect()
-            val play = nodes.filter { playButton.containsMatchIn(label(it)) && label(it).length <= 40 }
-                .minByOrNull { it.getBoundsInScreen(r); r.top }?.let { clickable(it) ?: it } ?: return
+            // Never the small player at the bottom: it resumes what played before (a channel's page once "played" the last song).
+            val low = resources.displayMetrics.heightPixels * 0.82
+            val play = nodes.filter { playButton.containsMatchIn(label(it)) && label(it).length <= 40 && run { it.getBoundsInScreen(r); r.top < low } }
+                .minByOrNull { it.getBoundsInScreen(r); r.top }?.let { clickable(it) ?: it }
+            if (play == null) {
+                // Nothing plays and there is nothing to start it with: that was no song (YouTube's "Kumar Sanu, Official Artist
+                // Channel" was pressed once). Back to the results, and the next best one.
+                if (j.tried.size < 2 && SystemClock.elapsedRealtime() > j.checkAt + 1_500) {
+                    j.tried += what; j.pressed = null
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    j.until = maxOf(j.until, SystemClock.elapsedRealtime() + 8_000)
+                }
+                return
+            }
             val ok = (play.isClickable && play.performAction(AccessibilityNodeInfo.ACTION_CLICK)) || tap(play)
             if (ok) { job = null; j.report("pressed \"$what\", then its play button") }
             return
@@ -206,7 +236,7 @@ class PlayTapper : AccessibilityService() {
         // The bottom of the screen holds the small player and the app's tabs, never a search result: pressing the small
         // player resumed whatever played last (seen in Spotify).
         val bottom = resources.displayMetrics.heightPixels * 0.82
-        val i = ResultPick.best(j.query, items.map { if (it.top > bottom) it.copy(sponsored = true) else it }) ?: return
+        val i = ResultPick.best(j.query, items.map { if (it.top > bottom || it.text.take(60) in j.tried) it.copy(sponsored = true) else it }) ?: return
         val target = nodes[i]
         val ok = clickable(target)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true || tap(target)
         if (ok) { j.pressed = items[i].text.take(60); j.checkAt = SystemClock.elapsedRealtime() + CHECK_AFTER_MS; j.until = maxOf(j.until, j.checkAt + 5_000) }

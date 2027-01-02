@@ -39,11 +39,25 @@ class AutomationScheduler(private val context: Context, private val repo: Reposi
             "automation-heartbeat", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<HeartbeatWorker>(6, TimeUnit.HOURS).build()
         )
+        // Keeping an eye on the area and the business, every half hour, only with a connection.
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "area-watch", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<AreaWatchWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()).build()
+        )
     }
 
     suspend fun scheduleReminders(now: LocalDateTime = LocalDateTime.now()) {
         val next = ReminderPlanner.nextAlarm(repo.allReminders(), now)
         if (next == null) alarms.cancel(pending(AutomationReceiver.ACTION_REMINDER, 3)) else arm(AutomationReceiver.ACTION_REMINDER, 3, next)
+        schedulePreparation(now)
+    }
+
+    /** The next time to get ready for something planned today (half an hour before it). */
+    suspend fun schedulePreparation(now: LocalDateTime = LocalDateTime.now()) {
+        val runner = AutomationRunner(context, (context.applicationContext as com.deepranjan.ai.App).graph)
+        val at = com.deepranjan.ai.core.planning.Preparation.nextAt(runner.planned(now), runner.prepared(now), now)
+        if (at == null) alarms.cancel(pending(AutomationReceiver.ACTION_PREPARE, 4)) else arm(AutomationReceiver.ACTION_PREPARE, 4, at)
     }
 
     private fun pending(action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(

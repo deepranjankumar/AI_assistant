@@ -80,6 +80,13 @@ class AppGraph(val context: Context, database: AppDatabase? = null) {
     /** ChatGPT and Gemini in their own apps, for questions, plans and today's news. */
     val otherAi = com.deepranjan.ai.agent.OtherAi(context).also { o ->
         assistant.otherAi = o
+        quickAgent.lookUp = { query ->
+            o.anyApp(com.deepranjan.ai.core.agent.OtherAiAnswer.apps.getValue("gemini"))?.let { app ->
+                o.ask(app, "$query\n(Answer in 2-3 short sentences in simple Hinglish, with today's figures if asked.)")?.let { answer ->
+                    com.deepranjan.ai.ai.AssistantReply("${o.label(app)}: $answer", com.deepranjan.ai.core.agent.OtherAiAnswer.forSpeech(answer).take(700), endsTurn = true)
+                }
+            }
+        }
         quickAgent.news = {
             o.anyApp(com.deepranjan.ai.core.agent.OtherAiAnswer.apps.getValue("gemini"))?.let { app ->
                 o.ask(app, "आज भारत की 10 सबसे बड़ी खबरें बताओ: हर खबर एक छोटी लाइन में, numbered, आसान हिंदी में।")?.let { answer ->
@@ -150,7 +157,7 @@ open class App : Application() {
         // Which apps' message notifications may be read follows the setting.
         graph.scope.launch { graph.settings.flow.collect { s -> MessageInbox.allowedApps = s.messageApps.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet() } }
         // The offline lock follows the user's setting from the first moment.
-        graph.settings.flow.onEach { NetworkGate.offlineLock = it.offlineLock }.launchIn(graph.scope)
+        graph.settings.flow.onEach { NetworkGate.offlineLock = it.offlineLock; NetworkGate.newsAllowed = it.watchAround }.launchIn(graph.scope)
         if (runStartupWork) graph.scope.launch(Dispatchers.IO) {
             graph.installBundledAssets()
             graph.models.importDir              // creates the folder that scripts/install-models pushes into

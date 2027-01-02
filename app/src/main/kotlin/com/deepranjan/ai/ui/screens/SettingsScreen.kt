@@ -91,6 +91,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val contactsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val callPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val placePerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     var personSpoken by remember { mutableStateOf("") }
     var personContact by remember { mutableStateOf("") }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if (uri != null) { pendingUri = uri; backupMode = "export" } }
@@ -160,6 +161,24 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 "unloaded, and you get a notification. The AI works again when the battery is ${HeatPolicy.COOL_DOWN_C} °C below the limit. If the work does not stop within " +
                 "ten seconds the app closes itself; reminders and briefings still arrive. A meeting being recorded is never cut off: its report is prepared after the phone has cooled. " +
                 "Whatever is chosen here, the AI also stops when Android itself reports severe heat.")
+        }
+
+        SectionCard("Keep an eye on my area") {
+            Muted("Every half hour the assistant reads the latest news of your area and your business (Google News, over the internet) " +
+                "and tells you what matters now: a traffic jam, a protest or road closure, heavy rain, an event nearby, news for your business. " +
+                "The AI model on the phone decides what is worth telling; usually nothing is. Only the search words below leave the phone.")
+            Toggle("Keep an eye on my area", null, s.watchAround) { v -> vm.updateSettings { it.copy(watchAround = v) } }
+            if (s.watchAround) {
+                var area by remember(s.watchArea) { mutableStateOf(s.watchArea) }
+                var about by remember(s.watchAbout) { mutableStateOf(s.watchAbout) }
+                OutlinedTextField(area, { area = it }, label = { Text("My area (empty: the phone's location)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(about, { about = it }, label = { Text("What matters to me (my business)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                TextButton(onClick = { vm.updateSettings { it.copy(watchArea = area.trim(), watchAbout = about.trim()) } }, enabled = area != s.watchArea || about != s.watchAbout) { Text("Save") }
+                val placeOk = remember(tick) { ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED }
+                StatusLine(placeOk, if (placeOk) "Location: allowed (your area is found by itself)" else "Location: not allowed (write your area above, or allow it)", if (placeOk) null else "Allow") {
+                    placePerm.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+            }
         }
 
         SectionCard("Phone actions") {

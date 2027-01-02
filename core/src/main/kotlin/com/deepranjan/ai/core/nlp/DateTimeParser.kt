@@ -116,6 +116,13 @@ object DateTimeParser {
     /** A length of time ("10 minutes", "डेढ़ घंटे", "1 घंटा 20 मिनट") in seconds, or null. */
     fun durationSeconds(raw: String): Int? = lengthOf(normalise(raw))
 
+    /** Whether the sentence says which half of the day it means ("शाम", "subah", "pm", "raat", or an hour past 12). */
+    fun saysDayPart(raw: String): Boolean {
+        val t = normalise(raw)
+        return dayPart(t) != null || Regex("$B(am|pm|noon|midnight)$E").containsMatchIn(t) ||
+            Regex("$B(1[3-9]|2[0-3])[:.]\\d{2}$E").containsMatchIn(t) || Regex("$B(1[3-9]|2[0-3])\\s*(baje|बजे)$E").containsMatchIn(t)
+    }
+
     private fun lengthOf(t: String): Int? {
         var total = 0.0; var found = false
         fun add(rx: String, each: Double) { Regex("$B$rx$E").find(t)?.let { total += each; found = true } }
@@ -251,7 +258,7 @@ object DateTimeParser {
     private fun dayPart(t: String): DayPart? = when {
         Regex("$B(subah|subh|savere|morning|सुबह|सवेरे)$E").containsMatchIn(t) -> DayPart.MORNING
         Regex("$B(dopahar|dopahr|dopeher|afternoon|दोपहर)$E").containsMatchIn(t) -> DayPart.AFTERNOON
-        Regex("$B(shaam|sham|evening|शाम)$E").containsMatchIn(t) -> DayPart.EVENING
+        Regex("$B(shaam|sham|evening|शाम|शम)$E").containsMatchIn(t) -> DayPart.EVENING
         Regex("$B(raat|rat|night|tonight|रात)$E").containsMatchIn(t) -> DayPart.NIGHT
         else -> null
     }

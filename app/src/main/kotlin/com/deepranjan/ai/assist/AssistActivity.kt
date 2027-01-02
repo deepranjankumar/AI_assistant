@@ -73,7 +73,7 @@ class AssistActivity : ComponentActivity() {
     private val ui = MutableStateFlow(Ui())
     /** What the assistant said last; when it asked something, the next words are the answer to it. */
     @Volatile private var lastSpoken = ""
-    private fun askedBack() = lastSpoken.trim().let { it.endsWith("?") || it.endsWith("？") }
+    private fun askedBack() = lastSpoken.contains('?') || lastSpoken.contains('？')
     private var job: Job? = null
     private val graph get() = (application as App).graph
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -142,6 +142,7 @@ class AssistActivity : ComponentActivity() {
      * microphone; [spoken] is a request that was already heard, after "Hey Jeno".
      */
     private fun begin(typed: String? = null, spoken: String? = null) {
+        graph.note("sheet: ${if (typed != null) "answering a button" else if (spoken != null) "handling what was heard after the wake words" else "listening for the request"}")
         job?.cancel()
         graph.speaker.stop()
         ui.value = Ui(if (typed == null && spoken == null) VoiceTurn.Phase.LISTENING else VoiceTurn.Phase.WORKING)

@@ -20,8 +20,6 @@ __pycache__/
 # Build output is not committed, except the two files the phone installs from a clone
 # (scripts/build-android.sh writes them, scripts/phone.sh uses them).
 dist/*
-!dist/DeepranjanAI-release.apk
-!dist/DeepranjanAI-acceptance-tests.apk
 models/
 release.jks
 # a temporary copy used once during development

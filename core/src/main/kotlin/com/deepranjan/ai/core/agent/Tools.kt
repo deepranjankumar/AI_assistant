@@ -106,15 +106,28 @@ object Tools {
             a.text("name").takeIf { it.isNotBlank() }?.let { QuickCommand.OpenApp(it) }
         },
         quick("play", "play a song, music or a video", "query" to "song, artist or video", "app" to "app name or empty",
-            eg = listOf("JioSaavn par purane gaane bajao" to """{"do":"play","query":"purane gaane","app":"JioSaavn"}""")) { a -> QuickCommand.Play(a.text("query"), a.text("app")) },
+            eg = listOf("JioSaavn par purane gaane bajao" to """{"do":"play","query":"purane gaane","app":"JioSaavn"}""",
+                "ट्रेंडिंग सोंग चलाओ" to """{"do":"play","query":"trending songs","app":""}""")) { a -> QuickCommand.Play(a.text("query"), a.text("app")) },
         quick("navigate", "show the way on the map", "place" to "destination",
             eg = listOf("स्टेशन कैसे पहुँचूँ, रास्ता दिखाओ" to """{"do":"navigate","place":"स्टेशन"}""")) { a -> a.text("place").takeIf { it.isNotBlank() }?.let { QuickCommand.Navigate(it) } },
         quick("web_search", "search the internet in the browser, when they ask for a search", "query" to "words to search",
             eg = listOf("Google par search karo sone ka bhav" to """{"do":"web_search","query":"sone ka bhav"}""")) { a ->
             a.text("query").takeIf { it.isNotBlank() }?.let { QuickCommand.WebSearch(it) }
         },
-        quick("alarm", "set an alarm", "time" to "HH:MM",
-            eg = listOf("सात बजे उठा देना" to """{"do":"alarm","time":"07:00"}""")) { a -> QuickCommand.Alarm(a.time("time")) },
+        quick("alarm", "set an alarm, or switch one off", "time" to "24-hour HH:MM (evening 5 is 17:00) or empty", "on" to "true to set, false to switch off",
+            eg = listOf("सात बजे उठा देना" to """{"do":"alarm","time":"07:00","on":"true"}""", "5 बजे का अलार्म बंद कर दो" to """{"do":"alarm","time":"05:00","on":"false"}""")) { a ->
+            // Switching one off: the time in the user's words ("शाम 5 बजे" is 17:00). When they did not say which half of the day,
+            // the phone finds which 5 o'clock alarm is set instead of guessing (the model wrote 05:00 for an evening one).
+            if (a.flag("on")) QuickCommand.Alarm(a.time("time"))
+            else {
+                val model = a.text("time").let { t -> runCatching { LocalTime.parse(if (t.length == 4) "0$t" else t) }.getOrNull() }
+                when {
+                    DateTimeParser.saysDayPart(a.said) -> QuickCommand.AlarmOff(a.time("time"), true)
+                    model != null && model.hour >= 13 -> QuickCommand.AlarmOff(model, true)      // the model read it as an evening time
+                    else -> QuickCommand.AlarmOff(a.time("time"), false)                          // the alarm that is set decides
+                }
+            }
+        },
         quick("timer", "start a timer, or tell the user after some minutes", "minutes" to "number",
             eg = listOf("10 minute baad bata dena" to """{"do":"timer","minutes":"10"}""")) { a ->
             QuickCommand.Timer(DateTimeParser.durationSeconds(a.said) ?: a.text("minutes").toDoubleOrNull()?.let { (it * 60).toInt() }?.takeIf { it > 0 })
@@ -135,7 +148,11 @@ object Tools {
         },
         quick("camera", "open the camera", "video" to "true or false",
             eg = listOf("ek photo kheechni hai" to """{"do":"camera","video":"false"}""")) { a -> QuickCommand.Photo(a.flag("video", otherwise = false)) },
-        quick("news", "open today's news", eg = listOf("आज की ख़बरें दिखाओ" to """{"do":"news"}""")) { QuickCommand.News },
+        // Whatever the model takes for news ("iPhone Pro Max का price" once), the user's own question is what is asked:
+        // never a fixed one, so that the answer is to what was asked.
+        Tool("news", emptyList(), "read out today's news", listOf("आज की top 10 खबरें बोल कर बताओ" to """{"do":"news"}""")) { a ->
+            Chosen.AskAi(OtherAiAnswer.apps.getValue("gemini"), a.said)
+        },
         quick("ride", "book a cab, auto or bike taxi", "service" to "app name or empty", "to" to "destination or empty", "from" to "pickup place or empty",
             eg = listOf("Rapido book karo Sector 18 se airport tak" to """{"do":"ride","service":"Rapido","to":"airport","from":"Sector 18"}""")) { a ->
             QuickCommand.Ride(a.text("service"), a.text("to"), a.text("from"))
@@ -154,8 +171,9 @@ object Tools {
                 "एक साल में business double करने का plan GPT से बनवा कर goal में set करो" to """{"do":"goal_plan","goal":"double the business in one year","from":"gpt"}""")) { a ->
             a.text("goal").takeIf { it.isNotBlank() }?.let { Chosen.Plan(it, OtherAiAnswer.appFor(a.text("from")) ?: OtherAiAnswer.appFor(a.said)) }
         },
-        Tool("ask_ai", listOf("who" to "gpt or gemini", "question" to "the question, in full"), "ask ChatGPT or Gemini on the phone and read out its answer",
-            listOf("Gemini से पूछो कि GST में ITC क्या है" to """{"do":"ask_ai","who":"gemini","question":"GST में ITC क्या है"}""")) { a ->
+        Tool("ask_ai", listOf("who" to "gpt or gemini", "question" to "the question, in full"), "ask ChatGPT or Gemini on the phone and read out its answer; also for anything happening now",
+            listOf("Gemini से पूछो कि GST में ITC क्या है" to """{"do":"ask_ai","who":"gemini","question":"GST में ITC क्या है"}""",
+                "बिहार में अभी क्या चल रहा है" to """{"do":"ask_ai","who":"gemini","question":"बिहार में अभी क्या चल रहा है"}""")) { a ->
             val app = OtherAiAnswer.appFor(a.text("who")) ?: OtherAiAnswer.appFor(a.said)
             a.text("question").takeIf { it.isNotBlank() && app != null }?.let { Chosen.AskAi(app!!, it) }
         },

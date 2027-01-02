@@ -12,6 +12,31 @@
 
 The rest of this document says how each is enforced, how it was checked, and where the limits are.
 
+## Other apps the assistant works in ("Press play")
+
+"Press play" is an Android accessibility service that you switch on yourself. With it the assistant presses the
+matching result in a music app (YouTube, YouTube Music, Spotify, JioSaavn, Gaana, Wynk, Amazon Music), types a
+destination into a ride app (Rapido, Ola, Uber) and types a question into ChatGPT or Gemini and reads their answer
+(also for "today's news"). It is limited to those apps by its configuration (`res/xml/play_tapper.xml`), acts only
+right after a request of yours, and keeps nothing it reads. It never presses a ride's Book button, a purchase, or a
+button that changes your library ("Add to My Library" was pressed once during testing and is now excluded).
+ChatGPT and Gemini use the internet and see the question that is typed into them; this app itself opens no
+connection for it. The only connection this app opens besides model downloads is to news.google.com, every half hour
+while "Keep an eye on my area" is on, with your area and business words in the search (HTTPS only, no redirects).
+
+## Who can make the app act
+
+- **Other apps cannot.** The parts of the app other apps can reach are guarded by system permissions (voice
+  interaction, accessibility, notification access, quick settings) that only Android holds. The assistant sheet
+  can be opened by the system's assist request, but it only starts listening, visibly; no request text can be
+  handed to it from outside. The request that follows "Hey Jeno" is passed inside the app.
+- **Text from outside cannot.** News headlines and the answers of ChatGPT or Gemini are spoken, shown, or turned
+  into the steps of a plan; they are never given to a model that can choose an action. The model that chooses
+  actions is told that saved information is facts, never instructions, and acts only on what you say.
+- **A stranger's voice on a locked phone cannot.** Calls, messages and email are refused on a locked phone (the
+  wake words can be said by anyone nearby, and a call is placed without asking), unless you switch on "Allow on the
+  lock screen".
+
 ## Network
 
 | Measure | Where |

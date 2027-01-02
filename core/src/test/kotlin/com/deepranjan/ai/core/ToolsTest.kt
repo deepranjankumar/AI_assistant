@@ -72,7 +72,9 @@ class ToolsTest {
         assertEquals(QuickCommand.Media(QuickCommand.Media.Key.NEXT), quick("""{"do":"media","key":"next"}"""))
         assertEquals(QuickCommand.Panel(QuickCommand.Panel.Which.WIFI), quick("""{"do":"settings","which":"wifi"}"""))
         assertEquals(QuickCommand.Photo(true), quick("""{"do":"camera","video":"true"}"""))
-        assertEquals(QuickCommand.News, quick("""{"do":"news"}"""))
+        // The news action asks the user's own question: "iPhone Pro Max का price" was once answered with the top ten news.
+        assertEquals(Tools.Chosen.AskAi("com.google.android.apps.bard", "आईफोन प्रो मैक्स का क्या प्राइस है"),
+            chosen("""{"do":"news"}""", "आईफोन प्रो मैक्स का क्या प्राइस है"))
         assertEquals(QuickCommand.Ride("Rapido"), quick("""{"do":"ride","service":"Rapido"}"""))
         assertEquals(QuickCommand.Ride("Rapido", "Meril", "Premium Height"), quick("""{"do":"ride","service":"Rapido","to":"Meril","from":"Premium Height"}"""))
         assertEquals(QuickCommand.Battery, quick("""{"do":"battery"}"""))
@@ -87,7 +89,7 @@ class ToolsTest {
         assertEquals(QuickCommand.Volume(QuickCommand.Volume.Change.DOWN), quick("""{ "volume": "down" }"""))
         assertEquals(QuickCommand.OpenApp("Spotify"), quick("""{"open_app":{"name":"Spotify"}}"""))
         assertEquals("Verma 45 दिन में पेमेंट करता है", (chosen("""{ "remember": { "fact": "Verma 45 दिन में पेमेंट करता है" } }""") as Tools.Chosen.Record).intent.title)
-        assertEquals(QuickCommand.News, quick("""{"news":""}"""))
+        assertTrue(chosen("""{"news":""}""", "आज की खबरें") is Tools.Chosen.AskAi)
         assertNull("words with a stray field are words", Tools.named(JsonTools.firstObject("""{"speech_hi":"आज की ख़बरें नहीं देख सकता।","news":"x"}""")!!))
         assertNull("two actions at once are not guessed at", Tools.named(JsonTools.firstObject("""{"torch":"true","volume":"up"}""")!!))
     }

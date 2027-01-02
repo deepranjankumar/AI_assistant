@@ -32,6 +32,12 @@ data class AppSettings(
     val speakReplies: Boolean = true,
     val speakBriefing: Boolean = true,
     val speakReminders: Boolean = true,
+    /** Every half hour, the news of the user's area and business is read, and what matters is told (the only network use besides model downloads). */
+    val watchAround: Boolean = true,
+    /** The user's area for that, as they wrote it; empty: taken from the phone's location when allowed. */
+    val watchArea: String = "",
+    /** What matters to the user there (their business), in their words. */
+    val watchAbout: String = "",
     val aiRecommendations: Boolean = true,
     val ttsEngine: TtsEngineChoice = TtsEngineChoice.AUTO,
     val ttsVoiceId: String = "",
@@ -101,6 +107,9 @@ class SettingsStore(private val context: Context) {
         val speakReplies = booleanPreferencesKey("speakReplies")
         val speakBriefing = booleanPreferencesKey("speakBriefing")
         val speakReminders = booleanPreferencesKey("speakReminders")
+        val watchAround = booleanPreferencesKey("watchAround")
+        val watchArea = stringPreferencesKey("watchArea")
+        val watchAbout = stringPreferencesKey("watchAbout")
         val aiRecommendations = booleanPreferencesKey("aiRecommendations")
         val ttsEngine = stringPreferencesKey("ttsEngine")
         val ttsVoiceId = stringPreferencesKey("ttsVoiceId")
@@ -154,6 +163,9 @@ class SettingsStore(private val context: Context) {
             speakReplies = p[K.speakReplies] ?: d.speakReplies,
             speakBriefing = p[K.speakBriefing] ?: d.speakBriefing,
             speakReminders = p[K.speakReminders] ?: d.speakReminders,
+            watchAround = p[K.watchAround] ?: d.watchAround,
+            watchArea = p[K.watchArea] ?: d.watchArea,
+            watchAbout = p[K.watchAbout] ?: d.watchAbout,
             aiRecommendations = p[K.aiRecommendations] ?: d.aiRecommendations,
             ttsEngine = TtsEngineChoice.entries.firstOrNull { it.name == p[K.ttsEngine] } ?: d.ttsEngine,
             ttsVoiceId = p[K.ttsVoiceId] ?: "",
@@ -201,6 +213,9 @@ class SettingsStore(private val context: Context) {
             p[K.speakReplies] = s.speakReplies
             p[K.speakBriefing] = s.speakBriefing
             p[K.speakReminders] = s.speakReminders
+            p[K.watchAround] = s.watchAround
+            p[K.watchArea] = s.watchArea
+            p[K.watchAbout] = s.watchAbout
             p[K.aiRecommendations] = s.aiRecommendations
             p[K.ttsEngine] = s.ttsEngine.name
             p[K.ttsVoiceId] = s.ttsVoiceId

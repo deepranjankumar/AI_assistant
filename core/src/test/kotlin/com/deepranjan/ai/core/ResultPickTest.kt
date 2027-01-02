@@ -36,6 +36,11 @@ class ResultPickTest {
         assertEquals(2, ResultPick.best("किशोर कुमार के गाने", screen))
     }
 
+    @Test fun neverAChannelWhichDoesNotPlay() {
+        val screen = listOf(Item("कुमार सानू के गाने", 80, editable = true), Item("Kumar Sanu, Official Artist Channel", 300), Item("Kumar Sanu Hit Songs | 90s Jukebox", 600))
+        assertEquals(2, ResultPick.best("कुमार सानू के गाने", screen))
+    }
+
     @Test fun neverTheSearchBoxNorAnAdvertisement() {
         val onlyBoxAndAd = youtube.take(3)
         assertNull(ResultPick.best("अरीजीत सिंह के गाने", onlyBoxAndAd))

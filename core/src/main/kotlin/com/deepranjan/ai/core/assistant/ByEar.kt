@@ -68,3 +68,14 @@ object SmallTalk {
         Kind.BYE -> "Goodbye." to "ठीक है $nameHi, फिर मिलते हैं।"
     }
 }
+
+/**
+ * Whether an answer of the model says that it does not know or cannot see the thing now ("मेरे पास लाइव जानकारी नहीं है",
+ * "I don't have real-time access"): then the question is looked up instead of that being said.
+ */
+object DoesNotKnow {
+    private val says = Regex("(जानकारी नहीं|नहीं दे सकत|नहीं बता सकत|पता नहीं|एक्सेस नहीं|access नहीं|लाइव|रियल[- ]?टाइम|real[- ]?time|live (data|news|information)|" +
+        "don'?t have (access|information)|do not have (access|information)|cannot (check|access|browse)|can'?t (check|access|browse)|not able to (check|access))", RegexOption.IGNORE_CASE)
+    fun saysSo(answer: String): Boolean = answer.isNotBlank() && says.containsMatchIn(answer)
+
+}

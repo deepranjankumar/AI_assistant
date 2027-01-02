@@ -22,13 +22,13 @@ class OtherAi(private val context: Context) {
     fun anyApp(first: String? = null): String? =
         (listOfNotNull(first) + com.deepranjan.ai.core.agent.OtherAiAnswer.apps.values).firstOrNull { canAsk(it) }
 
-    /** Its answer to [question]; null when it could not be asked or gave none within 90 seconds. Afterwards this app comes back to the front. */
+    /** Its answer to [question]; null when it could not be asked or gave none within a minute. Afterwards this app comes back to the front. */
     suspend fun ask(pkg: String, question: String): String? {
         val tapper = PlayTapper.instance ?: return null
         val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return null
         // Started through the accessibility service: Android lets it open an app even when this app is not on screen.
         runCatching { tapper.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { return null }
-        val answer = withTimeoutOrNull(100_000) { suspendCancellableCoroutine<String?> { c -> tapper.askApp(pkg, question) { if (c.isActive) c.resume(it) } } }
+        val answer = withTimeoutOrNull(70_000) { suspendCancellableCoroutine<String?> { c -> tapper.askApp(pkg, question) { if (c.isActive) c.resume(it) } } }
         runCatching { tapper.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
         return answer
     }
